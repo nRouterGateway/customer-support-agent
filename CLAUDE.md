@@ -13,29 +13,6 @@ npx vitest run <file>      # single test file
 ```
 
 <!-- BEGIN GENERATED: permanent-rules-pointer (bootstrap.sh) -->
-## The Permanent Rules — for Codex, Gemini CLI and Antigravity
-Read in order before editing (`00-permanent-rules.md` is authority for all the rules):
-- `~/nr/nrouter-brain/sdlc/rules/00-permanent-rules.md`
-- `~/nr/nrouter-brain/sdlc/rules/00-workspace-repos.md`
-- `~/nr/nrouter-brain/sdlc/rules/10-testing.md`
-- `~/nr/nrouter-brain/sdlc/rules/19-soc2-new-feature-checklist.md`
-- `~/nr/nrouter-brain/sdlc/rules/20-tdd-and-fleet.md`
-- `~/nr/nrouter-brain/sdlc/rules/21-owner-feature-review.md`
-- `~/nr/nrouter-brain/nrouter-app/rules/02-multi-tenancy.md`
-- `~/nr/nrouter-brain/nrouter-app/rules/03-credit-safety.md`
-- `~/nr/nrouter-brain/nrouter-app/rules/05-frontend-standards.md`
-- `~/nr/nrouter-brain/nrouter-app/rules/07-stripe-integration.md`
-- `~/nr/nrouter-brain/nrouter-app/rules/11-api-routes.md`
-- `~/nr/nrouter-brain/nrouter-app/rules/13-enterprise-features.md`
-- `~/nr/nrouter-brain/nrouter-app/rules/17-virtual-keys.md`
-- `~/nr/nrouter-brain/nrouter-app/rules/30-email-templates.md`
-- `~/nr/nrouter-brain/nrouter-cortex/rules/00-cortex-rules.md`
-- `~/nr/nrouter-brain/nrouter-frontend-ui/rules/40-image-blog-standards.md`
-- `~/nr/nrouter-brain/nrouter-frontend-ui/rules/41-seo-geo-aeo-page-checklist.md`
-- `~/nr/nrouter-brain/nrouter-frontend-ui/rules/42-homepage-design.md`
-- `~/nr/nrouter-brain/nrouter-infra-cicd/rules/08-database.md`
-- `~/nr/nrouter-brain/nrouter-infra-cicd/rules/15-startup-health.md`
-- `~/nr/nrouter-brain/nrouter-infra-cicd/rules/16-infrastructure.md`
-- `~/nr/nrouter-brain/nrouter-rust-gateway/rules/00-gateway-rules.md`
-- `~/nr/nrouter-brain/nrouter-rust-gateway/rules/01-provider-contract.md`
+## Maintainer rules
+nRouter maintainers: read `~/nr/nrouter-brain/sdlc/rules/00-permanent-rules.md` (private workspace) before editing; external contributors can ignore this section.
 <!-- END GENERATED: permanent-rules-pointer -->
