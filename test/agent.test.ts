@@ -934,6 +934,33 @@ describe('SupportAgent: model fallback, booking action and suggestions', () => {
     );
   });
 
+  it('puts the nrouter/auto served model and routing chain on the streamed cost event', async () => {
+    const { streamChat } = await import('../src/client.js');
+    vi.mocked(streamChat).mockResolvedValueOnce({
+      cost: {
+        costUsd: null,
+        status: 'unpriced',
+        requestId: 'req_auto_2',
+        actualModel: 'openai/gpt-4o-mini',
+        routingChain: 'fallback:1',
+      },
+      chunks: (async function* () { yield 'ok'; })(),
+    });
+    const agent = createSupportAgent({ client: fakeClient, model: 'nrouter/auto', knowledge: fakeIndex });
+
+    const events = await collect(agent, user('hi'));
+    const cost = events.find(e => e.type === 'cost');
+
+    expect(cost).toMatchObject({
+      type: 'cost',
+      costUsd: null,
+      status: 'unpriced',
+      requestId: 'req_auto_2',
+      actualModel: 'openai/gpt-4o-mini',
+      routingChain: 'fallback:1',
+    });
+  });
+
   it('never falls back once a token has been emitted', async () => {
     const { streamChat } = await import('../src/client.js');
     vi.mocked(streamChat).mockImplementation(async () => ({
