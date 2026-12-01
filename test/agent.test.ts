@@ -846,19 +846,20 @@ describe('SupportAgent: model fallback, booking action and suggestions', () => {
   it.each([
     ['503', () => classifyError(null, 'unavailable', 503)],
     ['404 model_not_found', () => classifyError('model_not_found', 'no such model', 404)],
+    ['429 insufficient_quota', () => classifyError('insufficient_quota', 'quota exceeded', 429)],
   ])('falls back to the next model on %s before any token', async (_name, makeErr) => {
     const { streamChat } = await import('../src/client.js');
     const seen: string[] = [];
     vi.mocked(streamChat).mockImplementation(async (_client, opts) => {
       seen.push(opts.model);
-      if (opts.model === 'a') throw makeErr();
+      if (opts.model === 'nrouter/auto') throw makeErr();
       return answer('from-b');
     });
 
-    const agent = createSupportAgent({ client: fakeClient, model: ['a', 'b'], knowledge: fakeIndex });
+    const agent = createSupportAgent({ client: fakeClient, model: ['nrouter/auto', 'b'], knowledge: fakeIndex });
     const events = await collect(agent, user('hi'));
 
-    expect(seen).toEqual(['a', 'b']);
+    expect(seen).toEqual(['nrouter/auto', 'b']);
     expect(events.map(e => e.type)).toEqual(['confidence', 'token', 'cost', 'done']);
     expect(events[1]).toEqual({ type: 'token', text: 'from-b' });
     expect(JSON.stringify(events)).not.toContain('"b"');
@@ -869,7 +870,13 @@ describe('SupportAgent: model fallback, booking action and suggestions', () => {
     ['403', () => classifyError(null, 'forbidden', 403), 'upstream_error'],
     ['402 credit', () => classifyError(null, 'insufficient credits', 402), 'insufficient_credit'],
     ['402 budget', () => classifyError(null, 'budget exceeded', 402), 'insufficient_credit'],
+    ['402 plan_allowance_exhausted', () => classifyError('plan_allowance_exhausted', 'allowance used', 402), 'insufficient_credit'],
+    ['402 plan_required', () => classifyError('plan_required', 'plan paused', 402), 'insufficient_credit'],
     ['429', () => classifyError(null, 'slow down', 429), 'rate_limited'],
+    ['429 rate_limit_exceeded', () => classifyError('rate_limit_exceeded', 'window used', 429), 'rate_limited'],
+    ['400 cost_band_unsatisfiable', () => classifyError('cost_band_unsatisfiable', 'no model in band', 400), 'upstream_error'],
+    ['400 fallback_not_allowed', () => classifyError('fallback_not_allowed', 'bad fallback', 400), 'upstream_error'],
+    ['400 image_input_unsupported', () => classifyError('image_input_unsupported', 'no vision model', 400), 'upstream_error'],
     ['guardrail block', () => classifyError(null, 'request blocked by a guardrail', 400), 'guardrail_blocked'],
     ['abort', () => Object.assign(new Error('aborted'), { name: 'AbortError' }), 'aborted'],
     ['402 insufficient_promo_credit', () => classifyError('insufficient_promo_credit', 'no promo credit', 402), 'insufficient_credit'],
@@ -883,12 +890,48 @@ describe('SupportAgent: model fallback, booking action and suggestions', () => {
     const { streamChat } = await import('../src/client.js');
     vi.mocked(streamChat).mockImplementation(async () => { throw makeErr(); });
 
-    const agent = createSupportAgent({ client: fakeClient, model: ['a', 'b'], knowledge: fakeIndex });
+    const agent = createSupportAgent({ client: fakeClient, model: ['nrouter/auto', 'b'], knowledge: fakeIndex });
     const events = await collect(agent, user('hi'));
 
     expect(streamChat).toHaveBeenCalledTimes(1);
     expect(events.map(e => e.type)).toEqual(['confidence', 'error', 'done']);
     expect(events[1].code).toBe(code);
+  });
+
+  it('forwards nrouter/auto actualModel and routingChain to the onCost hook', async () => {
+    const { streamChat } = await import('../src/client.js');
+    const { callHook } = await import('../src/hooks.js');
+    vi.mocked(streamChat).mockResolvedValueOnce({
+      cost: {
+        costUsd: 0.004,
+        status: 'exact',
+        requestId: 'req_auto_1',
+        actualModel: 'google/gemini-2.5-flash',
+        routingChain: 'direct',
+      },
+      chunks: (async function* () { yield 'ok'; })(),
+    });
+    const onCost = vi.fn();
+    const agent = createSupportAgent({
+      client: fakeClient,
+      model: 'nrouter/auto',
+      knowledge: fakeIndex,
+      hooks: { onCost },
+    });
+
+    await collect(agent, user('hi'));
+
+    expect(callHook).toHaveBeenCalledWith(
+      expect.objectContaining({ onCost }),
+      'onCost',
+      expect.objectContaining({
+        costUsd: 0.004,
+        status: 'exact',
+        requestId: 'req_auto_1',
+        actualModel: 'google/gemini-2.5-flash',
+        routingChain: 'direct',
+      }),
+    );
   });
 
   it('never falls back once a token has been emitted', async () => {

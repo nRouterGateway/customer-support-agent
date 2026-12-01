@@ -55,6 +55,31 @@ describe('encodeEvent', () => {
     expect(encodeEvent(ev)).toBe('data: {"nrouter_event":"cost","status":"unpriced","requestId":"req123"}\n\n');
   });
 
+  it('encodes actualModel and routingChain on cost events for nrouter/auto and fallback turns', () => {
+    const exact: AgentEvent = {
+      type: 'cost',
+      costUsd: 0.002,
+      status: 'exact',
+      requestId: 'req_auto',
+      actualModel: 'google/gemini-2.5-flash',
+      routingChain: 'direct',
+    };
+    expect(encodeEvent(exact)).toBe(
+      'data: {"nrouter_event":"cost","costUsd":0.002,"status":"exact","requestId":"req_auto","actualModel":"google/gemini-2.5-flash","routingChain":"direct"}\n\n',
+    );
+
+    const unpriced: AgentEvent = {
+      type: 'cost',
+      costUsd: null,
+      status: 'unpriced',
+      actualModel: 'anthropic/claude-haiku-4-5',
+      routingChain: 'fallback:1',
+    };
+    expect(encodeEvent(unpriced)).toBe(
+      'data: {"nrouter_event":"cost","status":"unpriced","actualModel":"anthropic/claude-haiku-4-5","routingChain":"fallback:1"}\n\n',
+    );
+  });
+
   it('encodes error', () => {
     const ev: AgentEvent = { type: 'error', code: 'internal_error', message: 'failed' };
     expect(encodeEvent(ev)).toBe('data: {"nrouter_event":"error","code":"internal_error","message":"failed"}\n\n');

@@ -75,6 +75,22 @@ describe('FAQ answers', () => {
     // Bring-your-own-key questions belong to the BYOK docs, not a canned "no provider keys" answer.
     expect(curatedAnswer('Can I use my own OpenAI provider keys?')).toBeUndefined();
     expect(curatedAnswer('How do I raise my rate limits?')).toBeUndefined();
+    // nrouter/auto parameter and cost-band questions belong to retrieval/docs, not a canned FAQ.
+    expect(curatedAnswer('How do nrouter_optimize and nrouter_cost_band work on nrouter/auto?')).toBeUndefined();
+    expect(curatedAnswer('Why did nrouter/auto return cost_band_unsatisfiable?')).toBeUndefined();
+  });
+
+  it('documents nrouter/auto legacy plan allowance exhaustion (402 vs 429 window) accurately', () => {
+    for (const q of [
+      'What happens when I run out of plan allowance?',
+      'What does plan allowance exhausted mean?',
+    ]) {
+      const text = answerText(q) ?? '';
+      expect(text, q).toContain('`nrouter/auto`');
+      expect(text, q).toContain('`plan_allowance_exhausted`');
+      expect(text, q).toContain('**429**');
+      expect(text, q).toContain('`Retry-After`');
+    }
   });
 
   it('states the 0% platform fee and never a percentage fee on top', () => {

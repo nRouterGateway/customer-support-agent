@@ -142,4 +142,60 @@ describe('createNRouterWebSearch', () => {
   it('needs a client or an API key', () => {
     expect(() => createNRouterWebSearch({})).toThrow(SupportAgentError);
   });
+
+  it('preserves actualModel and routingChain from nrouter/auto search metadata', async () => {
+    const meta = {
+      cost: 0.012,
+      costStatus: 'exact',
+      requestId: 'req_auto_search',
+      model: 'google/gemini-2.5-flash',
+      'x-nr-routing': 'fallback:1',
+    };
+    const provider = createNRouterWebSearch({ client: fakeClient(grounded, [], meta) });
+    const result = await provider.search('nrouter/auto pricing', { maxResults: 5 });
+    expect(Array.isArray(result)).toBe(false);
+    expect((result as { cost?: unknown }).cost).toEqual({
+      costUsd: 0.012,
+      status: 'exact',
+      requestId: 'req_auto_search',
+      actualModel: 'google/gemini-2.5-flash',
+      routingChain: 'fallback:1',
+      routing: 'fallback:1',
+    });
+  });
+
+  it('reports byok or zero-cost nrouter/auto search responses as unpriced, never zero', async () => {
+    for (const meta of [
+      { cost: null, costStatus: 'byok', model: 'openai/gpt-4.1-mini', routing: 'direct' },
+      { cost: 0, costStatus: 'exact', model: 'google/gemini-2.5-flash' },
+    ]) {
+      const provider = createNRouterWebSearch({ client: fakeClient(grounded, [], meta) });
+      const result = await provider.search('q', { maxResults: 5 });
+      expect((result as { cost?: { costUsd: unknown; status: string } }).cost).toMatchObject({
+        costUsd: null,
+        status: 'unpriced',
+      });
+    }
+  });
+
+  it('preserves PII in the search query only when maskPii is false', async () => {
+    const calls: Call[] = [];
+    const provider = createNRouterWebSearch({ client: fakeClient(grounded, calls), maskPii: false });
+    await provider.search('my email is jane.doe@example.com', { maxResults: 5 });
+    expect(JSON.stringify(calls[0]!.messages)).toContain('jane.doe@example.com');
+  });
+
+  it('skips nrouter/auto search when requireTerms rejects even with allowedDomains configured, and respects maxResults <= 0', async () => {
+    const calls: Call[] = [];
+    const gated = createNRouterWebSearch({
+      client: fakeClient(grounded, calls, { cost: 0.01, costStatus: 'exact', model: 'google/gemini-2.5-flash' }),
+      allowedDomains: ['nodejs.org'],
+      requireTerms: ['nrouter'],
+    });
+    expect(await gated.search('latest node lts', { maxResults: 5 })).toEqual({ sources: [] });
+    expect(calls).toHaveLength(0);
+
+    const open = createNRouterWebSearch({ client: fakeClient(grounded, calls) });
+    expect(await sourcesOf(open, 'q', 0)).toEqual([]);
+  });
 });
