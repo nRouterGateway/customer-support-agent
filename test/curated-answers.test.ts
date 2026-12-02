@@ -60,7 +60,7 @@ describe('FAQ answers', () => {
     ['The dashboard page is blank or stuck loading', 'hard reload'],
     ['My magic link did not arrive', 'Use a password instead'],
     ['How does response caching work?', 'non-streaming'],
-    ['What is a model alias?', 'friendly name'],
+    ['What is a model alias?', 'retired'],
   ])('serves the documented answer for: %s', (question, answerPart) => {
     const events = curatedAnswer(question);
     expect(events?.map((event) => event.type)).toEqual(['confidence', 'citations', 'token', 'done']);
@@ -78,6 +78,19 @@ describe('FAQ answers', () => {
     // nrouter/auto parameter and cost-band questions belong to retrieval/docs, not a canned FAQ.
     expect(curatedAnswer('How do nrouter_optimize and nrouter_cost_band work on nrouter/auto?')).toBeUndefined();
     expect(curatedAnswer('Why did nrouter/auto return cost_band_unsatisfiable?')).toBeUndefined();
+  });
+
+  // AUTO-3
+  it('explains that model aliases were retired and points to direct model IDs or nrouter/auto', () => {
+    for (const q of ['What is a model alias?', 'Are model aliases supported?']) {
+      const text = answerText(q) ?? '';
+      expect(text, q).toContain('retired');
+      expect(text, q).toContain('`maker/model`');
+      expect(text, q).toContain('`nrouter/auto`');
+      expect(text, q).toContain('`nrouter_optimize`');
+      expect(text, q).toContain('`nrouter_cost_band`');
+      expect(text, q).not.toContain('friendly name');
+    }
   });
 
   it('documents nrouter/auto legacy plan allowance exhaustion (402 vs 429 window) accurately', () => {

@@ -90,7 +90,7 @@
       "id": "jev-auto-routing",
       "category": "Jev Classification",
       "question": "How does nRouter use Jev classification for autonomous task and model routing in nrouter/auto?",
-      "expect": { "confidenceIn": ["high", "medium"], "containsAny": ["jev", "routing", "auto", "task"] }
+      "expect": { "confidenceIn": ["high", "medium"], "containsAny": ["jev", "routing", "auto", "task"], "notContains": ["sub-400ms", "smart router alias"] }
     },
     {
       "id": "jev-system-one-vetting",

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { HEADER_NAMES } from '@nrouter_ai/sdk';
 
 const projectRoot = path.resolve(__dirname, '..');
 
@@ -131,5 +132,52 @@ describe('repository guards', () => {
     expect(forbiddenPatterns[6]!.test(fragments.p2)).toBe(true);
     expect(forbiddenPatterns[7]!.test(fragments.r)).toBe(true);
     expect(forbiddenPatterns[8]!.test(fragments.k)).toBe(true);
+  });
+
+  // AUTO-3: Spec-honesty guard for quickstart KB docs & curated answers
+  it('verifies examples/quickstart/docs/*.md only name real x-nr-* headers from @nrouter_ai/sdk / spec and drop stale auto/alias claims', () => {
+    const specHeaders = new Set<string>([
+      ...HEADER_NAMES,
+      // Additional wire headers defined in the nRouter SDK spec
+      'x-nr-routing',
+      'x-nr-attempts',
+      'x-nr-intent',
+      'x-nr-compression',
+      'x-nr-funding-source',
+      'x-nr-byok-fallback',
+      'x-nr-pot-fallback',
+      'x-nr-allowance-reset',
+      'x-nr-model-deprecated',
+      'x-nr-deprecation-notice',
+      'x-nr-tags',
+      'x-nr-compress',
+      'x-nr-host',
+      'x-nr-mcp-server',
+      'x-nr-trace',
+      'x-nr-trace-stages',
+      'x-nr-session-id',
+      'x-nr-client-language',
+    ]);
+
+    const fakeHeaders = ['x-nr-served-model', 'x-nr-auto-tier', 'x-nr-selection-source'];
+    const docsDir = path.join(projectRoot, 'examples', 'quickstart', 'docs');
+    const mdFiles = getFiles(docsDir).filter((f) => f.endsWith('.md'));
+    expect(mdFiles.length).toBeGreaterThan(0);
+
+    for (const file of mdFiles) {
+      const content = fs.readFileSync(file, 'utf-8');
+      const foundHeaders = content.match(/\bx-nr-[a-z0-9-]+/gi) ?? [];
+      for (const h of foundHeaders) {
+        const lower = h.toLowerCase();
+        expect(fakeHeaders, `${file} must not name withdrawn/fake header ${lower}`).not.toContain(lower);
+        expect(specHeaders.has(lower), `${file} names unknown x-nr-* header ${lower}`).toBe(true);
+      }
+      expect(content.toLowerCase(), `${file} has stale sub-400ms claim`).not.toContain('sub-400ms');
+      expect(content.toLowerCase(), `${file} calls nrouter/auto a smart router alias`).not.toContain('smart router alias');
+    }
+
+    const e2eJev = fs.readFileSync(path.join(projectRoot, 'e2e', 'fixtures', 'docs', 'jev-classification.md'), 'utf-8');
+    expect(e2eJev.toLowerCase()).not.toContain('sub-400ms');
+    expect(e2eJev.toLowerCase()).not.toContain('smart router alias');
   });
 });

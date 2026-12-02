@@ -268,7 +268,8 @@ describe('errors', () => {
       }
     });
 
-    it('rejects nrouter/auto request-shape 400s, rate-limit 429s, and non-service 503 codes', () => {
+    // AUTO-3
+    it('rejects nrouter/auto request-shape 400s, budget 402s, rate-limit 429s, BYOK 401/402/409s, and non-service 503 codes', () => {
       for (const [code, status] of [
         ['cost_band_unsatisfiable', 400],
         ['fallback_not_allowed', 400],
@@ -276,6 +277,7 @@ describe('errors', () => {
         ['guardrail_not_found', 400],
         ['input_too_large', 400],
         ['max_output_tokens_too_large', 400],
+        ['budget_exceeded', 402],
         ['rate_limit_exceeded', 429],
         ['tpm_limit_exceeded', 429],
         ['byok_fair_use_exceeded', 429],
@@ -298,7 +300,9 @@ describe('errors', () => {
       ['insufficient_hack_credit', 402, 'insufficient_credit'],
       ['plan_allowance_exhausted', 402, 'insufficient_credit'],
       ['plan_required', 402, 'insufficient_credit'],
+      ['byok_plan_required', 402, 'insufficient_credit'], // AUTO-3
       ['insufficient_credits', 402, 'insufficient_credit'],
+      ['budget_exceeded', 402, 'insufficient_credit'], // AUTO-3
       ['pot_spend_limit_exceeded', 429, 'rate_limited'],
       ['rate_limit_exceeded', 429, 'rate_limited'],
       ['tpm_limit_exceeded', 429, 'rate_limited'],
@@ -306,7 +310,11 @@ describe('errors', () => {
       ['model_denied_by_team', 403, 'model_denied'],
       ['model_denied_by_key', 403, 'model_denied'],
       ['invalid_api_key', 401, 'auth_failed'],
+      ['byok_credential_unavailable', 409, 'auth_failed'], // AUTO-3
       ['guardrail_blocked', 400, 'guardrail_blocked'],
+      ['cost_band_unsatisfiable', 400, 'invalid_request'], // AUTO-3
+      ['fallback_not_allowed', 400, 'invalid_request'], // AUTO-3
+      ['image_input_unsupported', 400, 'invalid_request'], // AUTO-3
     ];
 
     it('maps each code from an SDK error', () => {

@@ -204,7 +204,7 @@ export function classifyLocal(text: string): JevClassificationResult {
     };
   }
 
-  // Quota & Fallback
+  // Quota, Routing & Fallback
   if (
     q.includes('quota') ||
     q.includes('429') ||
@@ -212,14 +212,19 @@ export function classifyLocal(text: string): JevClassificationResult {
     q.includes('rate limit') ||
     /(\b|\d)(rps|rpd|rpm|tpm)s?\b/.test(q) ||
     q.includes('pot_spend_limit') ||
-    q.includes('pot_window')
+    q.includes('pot_window') ||
+    q.includes('nrouter/auto') ||
+    q.includes('nrouter_optimize') ||
+    q.includes('nrouter_cost_band') ||
+    q.includes('cost_band_unsatisfiable') ||
+    q.includes('image_input_unsupported')
   ) {
     return {
       category: 'quota_fallback',
       confidence: 0.91,
       isVectorGrounded: true,
       isEscalation: false,
-      explanation: 'Inquiry regarding rate limits, quota exhaustion (429), or model fallback chains.',
+      explanation: 'Inquiry regarding nrouter/auto routing, rate limits, quota exhaustion (429), or model fallback chains.',
     };
   }
 

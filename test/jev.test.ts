@@ -39,7 +39,12 @@ describe('jev classification module', () => {
     expect(classifyLocal('How does promotional credit work on Promo models (promo_model_policy)?').category).toBe('billing');
     expect(classifyLocal('Can I run hackathon models using Hack (hack_model_policy)?').category).toBe('billing');
     expect(classifyLocal('Why was my call refused with pot_route_feature_unsupported?').category).toBe('billing');
-    expect(classifyLocal('How do I set nrouter_optimize to cost for nrouter/auto?').category).toBe('general_inquiry');
+    // AUTO-3: nrouter/auto routing, optimization, cost-band, and modality refusal keywords
+    expect(classifyLocal('How do I set nrouter_optimize to cost for nrouter/auto?').category).toBe('quota_fallback');
+    expect(classifyLocal('How does nrouter/auto choose a model?').category).toBe('quota_fallback');
+    expect(classifyLocal('What does nrouter_cost_band low mean?').category).toBe('quota_fallback');
+    expect(classifyLocal('Why did I get 400 cost_band_unsatisfiable?').category).toBe('quota_fallback');
+    expect(classifyLocal('Why did nrouter/auto return image_input_unsupported?').category).toBe('quota_fallback');
   });
 
   it('correctly flags isVectorGrounded for support knowledge categories', () => {
@@ -302,8 +307,24 @@ describe('jev classification module', () => {
     const badJson = await classifyWithJev(client, 'Where do spend logs show nrouter/auto routing?');
     expect(badJson.category).toBe('dashboard');
 
-    // Confidence > 1 in answers.choice -> falls back to classifyLocal ('general_inquiry' for nrouter_cost_band)
+    // Confidence > 1 in answers.choice -> falls back to classifyLocal ('quota_fallback' for nrouter_cost_band)
     const overOne = await classifyWithJev(client, 'How does nrouter_cost_band work for nrouter/auto?');
-    expect(overOne.category).toBe('general_inquiry');
+    expect(overOne.category).toBe('quota_fallback');
+  });
+
+  // AUTO-3
+  it('classifies nrouter/auto, nrouter_optimize, nrouter_cost_band, cost_band_unsatisfiable, and image_input_unsupported to quota_fallback with vector grounding and non-short-circuit confidence', () => {
+    for (const q of [
+      'How does nrouter/auto work?',
+      'Should I set nrouter_optimize to quality or balanced?',
+      'What are the nrouter_cost_band limits?',
+      'How do I fix cost_band_unsatisfiable?',
+      'Why did my vision call fail with image_input_unsupported?',
+    ]) {
+      const res = classifyLocal(q);
+      expect(res.category, q).toBe('quota_fallback');
+      expect(res.isVectorGrounded, q).toBe(true);
+      expect(res.confidence, q).toBeLessThan(0.95);
+    }
   });
 });
