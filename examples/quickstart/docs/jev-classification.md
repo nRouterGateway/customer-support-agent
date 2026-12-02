@@ -1,22 +1,16 @@
 # Jev Classification in nRouter
 
-Jev (`typesafe/jev`) is nRouter's primary autonomous intent and task-type classification model. It powers intelligent routing in `nrouter/auto` and autonomous catalog verification in System One model vetting.
+Jev (`typesafe/jev`) is nRouter's primary autonomous intent and task-type classification model. It provides task assessment for the `nrouter/auto` selection route and autonomous catalog verification in System One model vetting.
 
-## Autonomous Task & Intent Routing (`nrouter/auto`)
+## Autonomous Task Assessment & Calibrated Selection (`nrouter/auto`)
 
-When requests are sent to the smart router alias `nrouter/auto`, nRouter uses Jev-powered classification by default:
-- **Default Classification:** Jev classification is active across every organization by default.
-- **Fast Decision Boundary:** Classifies incoming prompts in sub-400ms into canonical task categories:
-  - `code`: Code generation, debugging, refactoring, and AST manipulation.
-  - `reasoning`: Complex multi-step reasoning, mathematical proofs, logic puzzles.
-  - `math`: Quantitative problem solving, formulas, calculus.
-  - `simple_qa`: Fact retrieval, factual lookups, definitions.
-  - `summarization`: Condensing articles, reports, transcripts.
-  - `translation`: Multilingual text translation.
-  - `creative_writing`: Marketing copy, prose, brainstorms.
-  - `data_extraction`: Structured JSON/XML extraction from raw text.
-  - `agentic`: Tool-using loops, function calling sequences, autonomous agent steps.
-- **Optimal Routing:** Maps the classified task to the highest-performing, lowest-cost provider wire matching that intent (e.g. routing fast lookups to lightweight models and deep reasoning to flagship models).
+When requests are sent to the `nrouter/auto` selection route (never an alias; model aliases were retired), nRouter uses Jev to assess the request's task type and demand alongside a single-formula calibrated selector:
+- **Request Assessment (`2,000 ms` deadline):** Jev assesses the incoming prompt under a 2,000 ms assessment deadline into canonical task categories (`code`, `reasoning`, `math`, `simple_qa`, `summarization`, `translation`, `creative_writing`, `data_extraction`, `agentic`). Jev only assesses the request and never picks a model directly or sees model names or prices; if assessment is turned off, abstains, or misses the 2,000 ms deadline, `nrouter/auto` still selects from request signals and defaults without failing the call.
+- **Single-Formula Calibrated Selector:** Scores every eligible model with one calibrated formula — task suitability from public leaderboard ratings minus a cost weight — honoring `nrouter_optimize`:
+  - `balanced` *(default)*: moderate cost weight across all price bands with no price ceiling.
+  - `quality`: zero cost weight across all price bands.
+  - `cost`: higher cost weight bounded by `nrouter_cost_band` (`low` | `mid` | `high`, defaulting to `mid`).
+- **Pre-Hold Refusals & Wire Headers:** Under `cost` mode, an empty cost band refuses before hold at `$0` with `400 cost_band_unsatisfiable` (never escalating to a higher band), and unsupported image inputs refuse at `$0` with `400 image_input_unsupported`. Served responses report `x-nr-model`, `x-nr-routing`, `x-nr-attempts`, and `x-nr-funding-source`.
 
 ## System One (Jev) Model Catalog Vetting
 

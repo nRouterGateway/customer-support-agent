@@ -106,10 +106,13 @@ export function isModelFallbackEligible(err: unknown): boolean {
  */
 export const SUPPORT_CODE_BY_GATEWAY_CODE: Readonly<Record<string, SupportAgentErrorCode>> = Object.freeze({
   invalid_api_key: 'auth_failed',
+  byok_credential_unavailable: 'auth_failed',
   guardrail_blocked: 'guardrail_blocked',
   insufficient_credits: 'insufficient_credit',
+  budget_exceeded: 'insufficient_credit',
   plan_allowance_exhausted: 'insufficient_credit',
   plan_required: 'insufficient_credit',
+  byok_plan_required: 'insufficient_credit',
   insufficient_promo_credit: 'insufficient_credit',
   insufficient_hack_credit: 'insufficient_credit',
   rate_limit_exceeded: 'rate_limited',
@@ -118,6 +121,9 @@ export const SUPPORT_CODE_BY_GATEWAY_CODE: Readonly<Record<string, SupportAgentE
   model_denied_by_org: 'model_denied',
   model_denied_by_team: 'model_denied',
   model_denied_by_key: 'model_denied',
+  cost_band_unsatisfiable: 'invalid_request',
+  fallback_not_allowed: 'invalid_request',
+  image_input_unsupported: 'invalid_request',
 });
 
 function mappedGatewayCode(err: unknown): SupportAgentErrorCode | undefined {

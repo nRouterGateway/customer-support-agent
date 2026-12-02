@@ -196,8 +196,8 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
   },
   {
     question: 'What is a model alias?',
-    match: /\bmodel alias\b|\balias\b.{0,30}\bmodel\b/,
-    answer: 'A model alias is a friendly name you can pass in the `model` field in place of the full provider model ID. See the [Model Catalog guide](https://nrouter.ai/docs/guides/models).',
+    match: /\bmodel alias(?:es)?\b|\balias(?:es)?\b.{0,30}\bmodels?\b/,
+    answer: 'Model aliases were retired (requests naming a withdrawn alias return HTTP **404** `model_not_found`). Callers either name a catalog model directly (`maker/model` or bare `model`) or call `nrouter/auto` with `nrouter_optimize` (`balanced` by default, `quality`, or `cost` bounded by `nrouter_cost_band`: `low`, `mid`, or `high`). See the [Model Catalog guide](https://nrouter.ai/docs/guides/models).',
     source: MODELS,
   },
 ];
