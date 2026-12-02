@@ -497,6 +497,8 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
             requestId: turnCost.requestId,
             ...(turnCost.chatCostUsd !== undefined ? { chatCostUsd: turnCost.chatCostUsd } : {}),
             ...(turnCost.searchCostUsd !== undefined ? { searchCostUsd: turnCost.searchCostUsd } : {}),
+            ...(turnCost.actualModel !== undefined ? { actualModel: turnCost.actualModel } : {}),
+            ...(turnCost.routingChain !== undefined ? { routingChain: turnCost.routingChain } : {}),
          };
          if (cfg.hooks.onCost) {
             callHook(cfg.hooks, 'onCost', turnCost);

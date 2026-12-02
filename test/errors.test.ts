@@ -267,6 +267,27 @@ describe('errors', () => {
         expect(isModelFallbackEligible({ status, code, message: 'refused' }), code).toBe(false);
       }
     });
+
+    it('rejects nrouter/auto request-shape 400s, rate-limit 429s, and non-service 503 codes', () => {
+      for (const [code, status] of [
+        ['cost_band_unsatisfiable', 400],
+        ['fallback_not_allowed', 400],
+        ['image_input_unsupported', 400],
+        ['guardrail_not_found', 400],
+        ['input_too_large', 400],
+        ['max_output_tokens_too_large', 400],
+        ['rate_limit_exceeded', 429],
+        ['tpm_limit_exceeded', 429],
+        ['byok_fair_use_exceeded', 429],
+        ['byok_plan_required', 402],
+        ['byok_credential_rejected', 401],
+        ['byok_credential_unavailable', 409],
+        ['rate_limit_unavailable', 503],
+      ] as const) {
+        expect(isModelFallbackEligible(classifyError(code, 'refused', status)), code).toBe(false);
+        expect(isModelFallbackEligible({ status, code, message: 'refused' }), code).toBe(false);
+      }
+    });
   });
 
   describe('gateway error codes (spec errors table)', () => {

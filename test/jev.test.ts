@@ -213,4 +213,97 @@ describe('jev classification module', () => {
     expect(output.route).toBe('https://nrouter.ai/docs/guides/guardrails');
     expect(output.reply).toContain('Guardrails');
   });
+
+  it('short-circuits high-confidence local intents without calling the remote Jev model', async () => {
+    const chat = vi.fn();
+    const client = { nr: { chat } } as unknown as nRouter;
+
+    for (const prompt of ['I want to talk to a human agent', 'Book a demo call', 'Hello!']) {
+      const res = await classifyWithJev(client, prompt);
+      expect(res.confidence).toBeGreaterThanOrEqual(0.95);
+    }
+    expect(chat).not.toHaveBeenCalled();
+
+    const empty = classifyLocal('   ');
+    expect(empty).toEqual({
+      category: 'general_inquiry',
+      confidence: 0.5,
+      isVectorGrounded: false,
+      isEscalation: false,
+    });
+  });
+
+  it('supports System One answers.choice / answers.decision payloads and derives vector grounding and escalation', async () => {
+    const choiceClient = {
+      nr: {
+        chat: vi.fn().mockResolvedValue({
+          body: { answers: { choice: { choice: 'quota_fallback', confidence: 0.92 } } },
+        }),
+      },
+    } as unknown as nRouter;
+
+    const quotaRes = await classifyWithJev('Why did nrouter_fallbacks refuse my call?', choiceClient);
+    expect(quotaRes.category).toBe('quota_fallback');
+    expect(quotaRes.confidence).toBe(0.92);
+    expect(quotaRes.isVectorGrounded).toBe(true);
+    expect(quotaRes.isEscalation).toBe(false);
+
+    const decisionClient = {
+      nr: {
+        chat: vi.fn().mockResolvedValue({
+          body: { answers: { decision: { choice: 'escalation', confidence: 0.91 } } },
+        }),
+      },
+    } as unknown as nRouter;
+
+    const escRes = await classifyWithJev(decisionClient, 'Why did cost_band_unsatisfiable happen?');
+    expect(escRes.category).toBe('escalation');
+    expect(escRes.isVectorGrounded).toBe(false);
+    expect(escRes.isEscalation).toBe(true);
+  });
+
+  it('honors custom model, signal, and minConfidence options and falls back on malformed JSON or out-of-range confidence', async () => {
+    const ac = new AbortController();
+    const chat = vi.fn()
+      .mockResolvedValueOnce({
+        body: {
+          choices: [
+            {
+              message: {
+                content: '```json\n{"category":"billing","confidence":0.82,"isVectorGrounded":true,"isEscalation":false}\n```',
+              },
+            },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        body: {
+          choices: [{ message: { content: '{not-valid-json' } }],
+        },
+      })
+      .mockResolvedValueOnce({
+        body: {
+          answers: { choice: { choice: 'off_topic', confidence: 1.2 } },
+        },
+      });
+
+    const client = { nr: { chat } } as unknown as nRouter;
+
+    // 0.82 < minConfidence 0.85 -> falls back to classifyLocal ('quota_fallback' for fallback_not_allowed)
+    const belowThreshold = await classifyWithJev('Why did nrouter/auto return fallback_not_allowed?', client, {
+      model: 'nrouter/auto',
+      signal: ac.signal,
+      minConfidence: 0.85,
+    });
+    expect(chat).toHaveBeenCalledWith(expect.objectContaining({ model: 'nrouter/auto', signal: ac.signal }));
+    expect(belowThreshold.category).toBe('quota_fallback');
+
+    // Malformed JSON -> falls back to classifyLocal ('dashboard' for spend logs on nrouter/auto)
+    const badJson = await classifyWithJev(client, 'Where do spend logs show nrouter/auto routing?');
+    expect(badJson.category).toBe('dashboard');
+
+    // Confidence > 1 in answers.choice -> falls back to classifyLocal ('general_inquiry' for nrouter_cost_band)
+    const overOne = await classifyWithJev(client, 'How does nrouter_cost_band work for nrouter/auto?');
+    expect(overOne.category).toBe('general_inquiry');
+  });
 });
