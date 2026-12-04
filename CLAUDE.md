@@ -22,7 +22,7 @@ npm pack --dry-run         # inspect published tarball payload
 For maintainers working inside a full `nrouter-brain` checkout (ignored by external contributors):
 - **Subsystem spec:** `../nrouter-agents-hub/shared/subsystems/support-agent.md`
 - **Shared metadata:** `python3 ../nrouter-agents-hub/shared/lib/platform_context.py --repo support-agent` and `python3 ../nrouter-agents-hub/shared/lib/platform_context.py --release customer-support-agent`
-- **Release preflight:** `python3 ../nrouter-agents-hub/release/deploy/bin/release_harness.py --preflight --plane prod --scope customer-support-agent`
+- **Release preflight:** `python3 ../nrouter-agents-hub/sdlc-deploy/release-deploy/bin/release_harness.py --preflight --plane prod --scope customer-support-agent`
 - **Hub workflows & skills:** `deploy`, `release-deploy`, `feature-tests`, `commit-tests`
 - **Affected-test routing:** `customer-support-agent/*` maps to the `csagent` area in `../sdlc/tools/affected-tests.sh` (runs `../sdlc/tools/public-repo-privacy.test.sh`, full Vitest suite, and `npm run typecheck`).
 
