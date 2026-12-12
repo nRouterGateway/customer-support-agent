@@ -83,7 +83,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
   {
     question: 'Do I need a separate API key for each model provider?',
     match: /\bseparate\b.{0,35}\b(?:provider|model)\b.{0,20}\bkeys?\b|\bseparate\b.{0,35}\bkeys?\b.{0,20}\bproviders?\b|\bone key\b.{0,30}\bproviders?\b/,
-    answer: 'No. One nRouter virtual key and one API endpoint reach every model in the catalog; pass the model ID in the request, and nRouter manages the provider keys for you. If you prefer to use your own OpenAI or Anthropic keys, the $20/mo Bring your own keys plan supports that while other models stay on credits. See [Bring your own keys](https://nrouter.ai/docs/guides/byok).',
+    answer: 'No. One nRouter virtual key and one API endpoint reach every model in the catalog; pass the model ID in the request, and nRouter manages the provider keys for you. If you prefer to use your own OpenAI, Anthropic, Azure, DeepInfra, Meta, and Alibaba keys, the $20/mo Bring your own keys plan supports that while other models stay on credits. See [Bring your own keys](https://nrouter.ai/docs/guides/byok).',
     source: { title: 'Bring your own keys', url: `${DOCS}/guides/byok` },
   },
   {
@@ -119,7 +119,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
   {
     question: 'What do the nRouter plans include?',
     match: /\b(?:which|what|compare)\b.{0,25}\bplans?\b|\bplans?\b.{0,25}\b(?:include|cost|pricing)\b/,
-    answer: 'New customers choose **Pay as you go** ($0/mo, buy credits, any model, 0% fee, all platform features) or **Bring your own keys** ($20/mo, use your own OpenAI and Anthropic keys while other models use credits). Enterprise agreements add custom SLAs. Existing Starter, Pro and Max subscribers keep their plans. See the [Pricing page](https://nrouter.ai/pricing) and [Billing & Credits](https://nrouter.ai/docs/guides/billing).',
+    answer: 'New customers choose **Pay as you go** ($0/mo, buy credits, any model, 0% fee, all platform features) or **Bring your own keys** ($20/mo, use your own OpenAI, Anthropic, Azure, DeepInfra, Meta, and Alibaba keys while other models use credits). Enterprise agreements add custom SLAs. Existing Starter, Pro and Max subscribers keep their plans. See the [Pricing page](https://nrouter.ai/pricing) and [Billing & Credits](https://nrouter.ai/docs/guides/billing).',
     source: BILLING,
   },
   {
