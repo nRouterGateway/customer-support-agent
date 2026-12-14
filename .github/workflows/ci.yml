@@ -1,4 +1,6 @@
-# Unit suite, typecheck and build on every push and pull request.
+# Verification tier: unit suite, typecheck, build and package checks.
+# Runs on every push to development and every pull request into main.
+# Deploys nothing and publishes nothing; it holds no secrets.
 #
 # The unit suite includes the public-leak, dependency and no-raw-fetch guards.
 # The Playwright e2e needs a live API key and runs from a maintainer's machine,
@@ -7,24 +9,30 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [development]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Superseded pull-request runs are cancelled; branch pushes always finish so
+# every commit on development keeps its own result.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm

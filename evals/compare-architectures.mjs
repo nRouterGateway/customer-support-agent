@@ -18,7 +18,7 @@ for (const strategy of ['rag', 'cag']) {
   const turnMetrics = [];
   const agent = createSupportAgent({
     apiKey,
-    model: process.env.EVAL_MODEL || 'claude-haiku-4-5-20251001',
+    model: process.env.EVAL_MODEL || 'anthropic/claude-haiku-5-5',
     knowledge: kb,
     knowledgeStrategy: strategy,
     ...(strategy === 'cag' ? { knowledgeCorpus: docs } : {}),
