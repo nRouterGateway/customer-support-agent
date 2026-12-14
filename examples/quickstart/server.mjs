@@ -53,7 +53,7 @@ const knowledgeStrategy = env('KNOWLEDGE_STRATEGY', 'rag');
 const agent = createSupportAgent({
   apiKey,
   baseURL,
-  model: env('MODEL', 'claude-haiku-4-5-20251001'),
+  model: env('MODEL', 'anthropic/claude-haiku-5-5'),
   knowledge: index,
   knowledgeStrategy,
   ...(knowledgeStrategy === 'cag' ? { knowledgeCorpus: docs } : {}),

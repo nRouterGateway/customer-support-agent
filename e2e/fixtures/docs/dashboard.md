@@ -19,7 +19,7 @@ Every resource belongs to an Organization workspace accessible via `/[org]/...`:
 Virtual keys allow organizations to safely distribute access to developers, applications, or end-users while keeping total budget control:
 - **Key Format:** Every key carries the prefix `sk-nrouter-...`.
 - **Spend Ceilings:** Configure a hard spend limit in USD (e.g. $10, $50, $250). When the ceiling is reached, subsequent requests are refused with HTTP 402 without incurring overage.
-- **Model Restrictions:** Restrict a virtual key to specific allowed models (e.g. allow only `gemini-3.8-flash` or `claude-haiku-4-5`, while blocking expensive models).
+- **Model Restrictions:** Restrict a virtual key to specific allowed models (e.g. allow only `google/gemini-3.7-flash` or `anthropic/claude-haiku-5-5`, while blocking expensive models).
 - **Rate Limits:** Enforce per-key and per-org requests-per-minute (RPM) and tokens-per-minute (TPM) ceilings, plus per-key requests per second (RPS) and requests per day (RPD) set by the plan.
 - **CIDR & IP Allowlist:** Restrict key usage to specific corporate IP addresses or CIDR blocks.
 - **Fallback Chains:** Pinned secondary models ensure seamless fallback when upstream providers return 429 quota exhaustion.

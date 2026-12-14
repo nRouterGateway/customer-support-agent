@@ -14,7 +14,7 @@ if (!apiKey) {
 const baseURL = process.env.NROUTER_BASE_URL || undefined;
 const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 4174;
 const kbPathEnv = process.env.KB_PATH || 'e2e/.kb.json';
-const model = process.env.MODEL || 'claude-haiku-4-5-20251001';
+const model = process.env.MODEL || 'anthropic/claude-haiku-5-5';
 
 function resolveKbPath() {
   if (path.isAbsolute(kbPathEnv)) return kbPathEnv;
