@@ -29,6 +29,7 @@ export {
   isValidJevSupportCategory,
   JEV_MODEL,
   JEV_SUPPORT_CATEGORIES,
+  JEV_SUPPORT_CRITERIA,
   type JevSupportCategory,
   type JevClassificationResult,
   type JevDecision,

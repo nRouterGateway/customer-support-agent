@@ -22,10 +22,10 @@ npm pack --dry-run         # inspect published tarball payload
 For maintainers inside a full workspace checkout (ignored by external contributors): follow `nrouter-platform-tier` below and skills `deploy`, `release-deploy`, `feature-tests`, and `commit-tests`.
 
 <!-- BEGIN GENERATED: nrouter-platform-tier -->
-<!-- ssot-hash: fddc04dd3f11 -->
+<!-- ssot-hash: 4797b7c71b55 -->
 ## nRouter Public Wire & Maintainer Contract (SSOT)
 - **Base URL & Branching (`support-agent` · Rules #14/#20/#28/#29):** `https://api.nrouter.ai/v1` · `development -> PR -> main` · SDK canonical; Always latest models + pricing, priced per host; Gateway provenance public, internals private.
-- **Mounted `/v1/*` (15) + Discovery (`INV-MODEL-SERVING-SURFACE`):** `/v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/completions`, `/v1/messages/count_tokens`, `/v1/embeddings`, `/v1/images/generations`, `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/translations`, `/v1/videos`, `/v1/videos/{id}`, `/v1/videos/{id}/content`, `/v1/models`, `/v1/models/{*model_id}` + `/mcp`, `/mcp/{server_id}`, `/capabilities`.
+- **Mounted `/v1/*` (16) + Discovery (`INV-MODEL-SERVING-SURFACE`):** `/v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/completions`, `/v1/messages/count_tokens`, `/v1/embeddings`, `/v1/decisions`, `/v1/images/generations`, `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/translations`, `/v1/videos`, `/v1/videos/{id}`, `/v1/videos/{id}/content`, `/v1/models`, `/v1/models/{*model_id}` + `/mcp`, `/mcp/{server_id}`, `/capabilities`.
 - **Modes & Unmounted `404`s:** buffered, sse_streaming_StreamSettlement, tools_json_schema, vision, inline_audio, tts_stt_translations, video_async_job, reasoning_thinking, prompt_cache, response_cache, prompt_compression, nrouter/auto, byok_vs_credits | `404 no_such_route`: /v2/*, /v1/images/edits, /v1/moderations, /v1/rerank, /v1/ocr, /v1/batches*, /v1/files*, /v1/fine_tuning*, /v1/beta, /v1/vector_stores*, WS/realtime voice.
 - **`INV-SECURITY-WIRE` & `INV-RETRY-TIMEOUT-FAILOVER`:** Never leak/log `sk-nrouter-*` keys; strip `nrouter_*` egress fields; explicit connect/header timeouts with 0 automatic `POST` retries; `x-nr-request-cost` omitted when `x-nr-cost-status: unpriced` or `x-nr-funding-source: byok` (`x-nr-byok-fallback` on fallback).
 - **Maintainer rules:** nRouter maintainers read `~/nr/nrouter-brain/nrouter-agents-hub/core/rules/00-permanent-rules.md` (private workspace) before editing; external contributors can ignore this line.

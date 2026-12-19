@@ -54,27 +54,54 @@ export interface JevClassifyOptions {
   minConfidence?: number;
 }
 
+export const JEV_SUPPORT_CRITERIA: Record<JevSupportCategory, string> = {
+  dashboard:
+    'Questions about the nRouter dashboard UI, spend logs, Timeline Gantt, Pipeline Canvas, Answer Inspector, or unpriced rows.',
+  mcp: 'Questions about Model Context Protocol (MCP) servers, Tools Hub, tools/list, Claude Desktop, or Cursor integration.',
+  billing:
+    'Questions about credits, billing, invoices, subscriptions, platform fees, or promotional/hackathon credit pots.',
+  api_keys: 'Questions about creating, rotating, or authenticating with sk-nrouter-* API keys.',
+  virtual_keys:
+    'Questions about virtual key spend ceilings, model allow/deny lists, or per-key restrictions.',
+  guardrails:
+    'Questions about PII redaction, content moderation, prompt injection, jailbreak defense, or Cortex guardrails.',
+  quota_fallback:
+    'Questions about rate limits (RPM/TPM/RPS/RPD), 429 quotas, nrouter/auto routing, cost bands, or fallback chains.',
+  booking: 'Requests to book a meeting, schedule a demo, or arrange a call with the nRouter team.',
+  escalation: 'Explicit requests to speak with or escalate to a human support agent.',
+  small_talk: 'Greetings, thanks, or casual conversational small talk.',
+  general_inquiry:
+    'General product, model, SDK, or documentation questions about nRouter that do not fit a narrower topic.',
+  off_topic: 'Queries unrelated to nRouter or its platform, APIs, billing, and documentation.',
+};
+
 export interface JevSystemOneChoiceQuestion {
   type: 'choice';
-  question: string;
-  options: readonly JevSupportCategory[];
+  instructions: string;
+  criteria: Record<JevSupportCategory, string>;
 }
 
 export interface JevSystemOnePayload {
-  state: string;
+  model: string;
+  input: string;
   questions: {
     choice: JevSystemOneChoiceQuestion;
   };
 }
 
-export function buildJevSystemOnePayload(ticketText: string): JevSystemOnePayload {
+export function buildJevSystemOnePayload(
+  ticketText: string,
+  model: string = JEV_MODEL,
+): JevSystemOnePayload {
   return {
-    state: ticketText,
+    model,
+    input: ticketText,
     questions: {
       choice: {
         type: 'choice',
-        question: 'Classify the user support query into the single best nRouter support category.',
-        options: JEV_SUPPORT_CATEGORIES,
+        instructions:
+          'Classify the user support query into the single best nRouter support category.',
+        criteria: JEV_SUPPORT_CRITERIA,
       },
     },
   };
@@ -317,35 +344,19 @@ export async function classifyWithJev(
 
   const model = options?.model ?? JEV_MODEL;
   const minConfidence = options?.minConfidence ?? 0.6;
-  const systemPrompt = `You are Jev, nRouter's autonomous task and intent classifier.
-Classify the user support query into exactly one of these categories:
-- dashboard
-- mcp
-- billing
-- api_keys
-- virtual_keys
-- guardrails
-- quota_fallback
-- booking
-- escalation
-- small_talk
-- general_inquiry
-- off_topic
-
-Respond ONLY with valid JSON in this exact shape:
-{"category": "<category>", "confidence": <0.0-1.0>, "isVectorGrounded": <true|false>, "isEscalation": <true|false>, "explanation": "<brief rationale>"}`;
+  const payload = buildJevSystemOnePayload(question, model);
 
   try {
-    const res = await client.nr.chat({
-      model,
-      systemPrompt,
-      messages: [{ role: 'user', content: question }],
-      maxTokens: 120,
-      ...(options?.signal ? { signal: options?.signal } : {}),
-    });
+    const res = await client.nr.request(
+      '/decisions',
+      payload,
+      options?.signal ? { signal: options.signal } : undefined,
+    );
+    if (res.status < 200 || res.status >= 300) {
+      return local;
+    }
 
-    const body = res.body as {
-      choices?: Array<{ message?: { content?: unknown } }>;
+    const body = JSON.parse(res.text) as {
       answers?: {
         choice?: { choice?: unknown; confidence?: unknown };
         decision?: { choice?: unknown; confidence?: unknown };
@@ -364,34 +375,14 @@ Respond ONLY with valid JSON in this exact shape:
       return {
         category: answerObj.choice,
         confidence: answerObj.confidence,
-        isVectorGrounded: answerObj.choice !== 'off_topic' && answerObj.choice !== 'small_talk' && answerObj.choice !== 'booking' && answerObj.choice !== 'escalation',
+        isVectorGrounded:
+          answerObj.choice !== 'off_topic' &&
+          answerObj.choice !== 'small_talk' &&
+          answerObj.choice !== 'booking' &&
+          answerObj.choice !== 'escalation',
         isEscalation: answerObj.choice === 'escalation',
         explanation: local.explanation,
       };
-    }
-
-    const rawContent = body.choices?.[0]?.message?.content;
-    if (typeof rawContent === 'string' && rawContent.trim()) {
-      const match = rawContent.match(/\{[\s\S]*\}/);
-      if (match) {
-        const parsed = JSON.parse(match[0]);
-        if (
-          parsed &&
-          isValidJevSupportCategory(parsed.category) &&
-          typeof parsed.confidence === 'number' &&
-          Number.isFinite(parsed.confidence) &&
-          parsed.confidence >= minConfidence &&
-          parsed.confidence <= 1
-        ) {
-          return {
-            category: parsed.category,
-            confidence: parsed.confidence,
-            isVectorGrounded: typeof parsed.isVectorGrounded === 'boolean' ? parsed.isVectorGrounded : local.isVectorGrounded,
-            isEscalation: typeof parsed.isEscalation === 'boolean' ? parsed.isEscalation : local.isEscalation,
-            explanation: typeof parsed.explanation === 'string' ? parsed.explanation : local.explanation,
-          };
-        }
-      }
     }
   } catch {
     // If upstream Jev classification call fails or times out, fall back safely to local heuristic

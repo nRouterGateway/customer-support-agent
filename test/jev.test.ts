@@ -6,6 +6,7 @@ import {
   isValidJevSupportCategory,
   JEV_MODEL,
   JEV_SUPPORT_CATEGORIES,
+  JEV_SUPPORT_CRITERIA,
 } from '../src/jev.js';
 import { handleSupportTurnWithJev, PLAYBOOK } from '../src/agent.js';
 import type { nRouter } from '@nrouter_ai/sdk';
@@ -54,44 +55,35 @@ describe('jev classification module', () => {
     expect(classifyLocal('Hello').isVectorGrounded).toBe(false);
   });
 
-  it('classifies using remote Jev model and parses JSON output', async () => {
-    const fakeClient = {
-      nr: {
-        chat: vi.fn().mockResolvedValue({
-          body: {
-            choices: [
-              {
-                message: {
-                  content: JSON.stringify({
-                    category: 'dashboard',
-                    confidence: 0.96,
-                    isVectorGrounded: true,
-                    isEscalation: false,
-                    explanation: 'Dashboard canvas question',
-                  }),
-                },
-              },
-            ],
-          },
-        }),
-      },
-    } as unknown as nRouter;
+  it('classifies using remote Jev model via POST /v1/decisions', async () => {
+    const request = vi.fn().mockResolvedValue({
+      status: 200,
+      text: JSON.stringify({
+        answers: {
+          choice: { choice: 'dashboard', confidence: 0.96 },
+        },
+      }),
+    });
+    const fakeClient = { nr: { request } } as unknown as nRouter;
 
     const result = await classifyWithJev(fakeClient, 'Show me the trace canvas in the dashboard');
     expect(result.category).toBe('dashboard');
     expect(result.confidence).toBe(0.96);
     expect(result.isVectorGrounded).toBe(true);
-    expect(fakeClient.nr.chat).toHaveBeenCalledWith(
+    expect(request).toHaveBeenCalledWith(
+      '/decisions',
       expect.objectContaining({
         model: JEV_MODEL,
+        input: 'Show me the trace canvas in the dashboard',
       }),
+      undefined,
     );
   });
 
-  it('falls back safely to local classification on upstream chat failure', async () => {
+  it('falls back safely to local classification on upstream decisions failure', async () => {
     const failingClient = {
       nr: {
-        chat: vi.fn().mockRejectedValue(new Error('500 Service Unavailable')),
+        request: vi.fn().mockRejectedValue(new Error('500 Service Unavailable')),
       },
     } as unknown as nRouter;
 
@@ -112,20 +104,9 @@ describe('jev classification module', () => {
 
     const hallucinatingClient = {
       nr: {
-        chat: vi.fn().mockResolvedValue({
+        request: vi.fn().mockResolvedValue({
           body: {
-            choices: [
-              {
-                message: {
-                  content: JSON.stringify({
-                    category: 'hallucinated_category_xyz',
-                    confidence: 0.99,
-                    isVectorGrounded: true,
-                    isEscalation: false,
-                  }),
-                },
-              },
-            ],
+            answers: { choice: { choice: 'hallucinated_category_xyz', confidence: 0.99 } },
           },
         }),
       },
@@ -142,22 +123,16 @@ describe('jev classification module', () => {
 
   it('falls back to classifyLocal when LLM confidence is missing, NaN, or below 0.6 (never fabricates 0.9)', async () => {
     for (const badPayload of [
-      { category: 'off_topic' },
-      { category: 'off_topic', confidence: Number.NaN },
-      { category: 'off_topic', confidence: 0.45 },
-      { category: 'off_topic', confidence: '0.95' },
+      { choice: 'off_topic' },
+      { choice: 'off_topic', confidence: Number.NaN },
+      { choice: 'off_topic', confidence: 0.45 },
+      { choice: 'off_topic', confidence: '0.95' },
     ]) {
       const client = {
         nr: {
-          chat: vi.fn().mockResolvedValue({
+          request: vi.fn().mockResolvedValue({
             body: {
-              choices: [
-                {
-                  message: {
-                    content: JSON.stringify(badPayload),
-                  },
-                },
-              ],
+              answers: { choice: badPayload },
             },
           }),
         },
@@ -171,37 +146,27 @@ describe('jev classification module', () => {
     }
   });
 
-  it('builds the native /v1/systemone choice payload and runs handleSupportTurnWithJev end-to-end', async () => {
+  it('builds the native /v1/decisions choice payload and runs handleSupportTurnWithJev end-to-end', async () => {
     const payload = buildJevSystemOnePayload('Where can I view spend logs in the dashboard?');
     expect(payload).toEqual({
-      state: 'Where can I view spend logs in the dashboard?',
+      model: JEV_MODEL,
+      input: 'Where can I view spend logs in the dashboard?',
       questions: {
         choice: {
           type: 'choice',
-          question: expect.any(String),
-          options: JEV_SUPPORT_CATEGORIES,
+          instructions: expect.any(String),
+          criteria: JEV_SUPPORT_CRITERIA,
         },
       },
     });
 
     const validClient = {
       nr: {
-        chat: vi.fn().mockResolvedValue({
-          body: {
-            choices: [
-              {
-                message: {
-                  content: JSON.stringify({
-                    category: 'guardrails',
-                    confidence: 0.88,
-                    isVectorGrounded: true,
-                    isEscalation: false,
-                    explanation: 'Guardrail configuration inquiry',
-                  }),
-                },
-              },
-            ],
-          },
+        request: vi.fn().mockResolvedValue({
+          status: 200,
+          text: JSON.stringify({
+            answers: { choice: { choice: 'guardrails', confidence: 0.88 } },
+          }),
         }),
       },
     } as unknown as nRouter;
@@ -220,14 +185,14 @@ describe('jev classification module', () => {
   });
 
   it('short-circuits high-confidence local intents without calling the remote Jev model', async () => {
-    const chat = vi.fn();
-    const client = { nr: { chat } } as unknown as nRouter;
+    const request = vi.fn();
+    const client = { nr: { request } } as unknown as nRouter;
 
     for (const prompt of ['I want to talk to a human agent', 'Book a demo call', 'Hello!']) {
       const res = await classifyWithJev(client, prompt);
       expect(res.confidence).toBeGreaterThanOrEqual(0.95);
     }
-    expect(chat).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
 
     const empty = classifyLocal('   ');
     expect(empty).toEqual({
@@ -241,8 +206,9 @@ describe('jev classification module', () => {
   it('supports System One answers.choice / answers.decision payloads and derives vector grounding and escalation', async () => {
     const choiceClient = {
       nr: {
-        chat: vi.fn().mockResolvedValue({
-          body: { answers: { choice: { choice: 'quota_fallback', confidence: 0.92 } } },
+        request: vi.fn().mockResolvedValue({
+          status: 200,
+          text: JSON.stringify({ answers: { choice: { choice: 'quota_fallback', confidence: 0.92 } } }),
         }),
       },
     } as unknown as nRouter;
@@ -255,8 +221,9 @@ describe('jev classification module', () => {
 
     const decisionClient = {
       nr: {
-        chat: vi.fn().mockResolvedValue({
-          body: { answers: { decision: { choice: 'escalation', confidence: 0.91 } } },
+        request: vi.fn().mockResolvedValue({
+          status: 200,
+          text: JSON.stringify({ answers: { decision: { choice: 'escalation', confidence: 0.91 } } }),
         }),
       },
     } as unknown as nRouter;
@@ -269,30 +236,21 @@ describe('jev classification module', () => {
 
   it('honors custom model, signal, and minConfidence options and falls back on malformed JSON or out-of-range confidence', async () => {
     const ac = new AbortController();
-    const chat = vi.fn()
+    const request = vi.fn()
       .mockResolvedValueOnce({
-        body: {
-          choices: [
-            {
-              message: {
-                content: '```json\n{"category":"billing","confidence":0.82,"isVectorGrounded":true,"isEscalation":false}\n```',
-              },
-            },
-          ],
-        },
+        status: 200,
+        text: JSON.stringify({ answers: { choice: { choice: 'billing', confidence: 0.82 } } }),
       })
       .mockResolvedValueOnce({
-        body: {
-          choices: [{ message: { content: '{not-valid-json' } }],
-        },
+        status: 200,
+        text: '{not-valid-json',
       })
       .mockResolvedValueOnce({
-        body: {
-          answers: { choice: { choice: 'off_topic', confidence: 1.2 } },
-        },
+        status: 200,
+        text: JSON.stringify({ answers: { choice: { choice: 'off_topic', confidence: 1.2 } } }),
       });
 
-    const client = { nr: { chat } } as unknown as nRouter;
+    const client = { nr: { request } } as unknown as nRouter;
 
     // 0.82 < minConfidence 0.85 -> falls back to classifyLocal ('quota_fallback' for fallback_not_allowed)
     const belowThreshold = await classifyWithJev('Why did nrouter/auto return fallback_not_allowed?', client, {
@@ -300,7 +258,11 @@ describe('jev classification module', () => {
       signal: ac.signal,
       minConfidence: 0.85,
     });
-    expect(chat).toHaveBeenCalledWith(expect.objectContaining({ model: 'nrouter/auto', signal: ac.signal }));
+    expect(request).toHaveBeenCalledWith(
+      '/decisions',
+      expect.objectContaining({ model: 'nrouter/auto' }),
+      expect.objectContaining({ signal: ac.signal }),
+    );
     expect(belowThreshold.category).toBe('quota_fallback');
 
     // Malformed JSON -> falls back to classifyLocal ('dashboard' for spend logs on nrouter/auto)
