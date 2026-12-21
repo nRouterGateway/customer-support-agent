@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readDocsDir, saveKnowledgeIndex } from '../src/node.js';
+import { readDocsDir, loadDocsFromDirectory, unwrapMdxContainers, saveKnowledgeIndex } from '../src/node.js';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -43,6 +43,73 @@ describe('readDocsDir', () => {
     } finally {
       await fs.rm(tmpdir, { recursive: true, force: true });
     }
+  });
+
+  it('unwraps Accordions/Accordion/Tabs/Tab MDX tags and runs optional preprocess hook', async () => {
+    const tmpdir = await fs.mkdtemp(path.join(os.tmpdir(), 'nrouter-mdx-test-'));
+    try {
+      await fs.mkdir(path.join(tmpdir, 'guides'));
+      await fs.writeFile(
+        path.join(tmpdir, 'guides', 'byok.mdx'),
+        `---
+title: BYOK
+---
+Cost is <ByokAddonPrice /> with <ByokTokenLimit /> limit.
+
+<Tabs items={['TypeScript', 'Python']}>
+  <Tab value="TypeScript">
+\`\`\`ts
+const tag = '<Accordion title="literal">';
+\`\`\`
+  </Tab>
+  <Tab value="Python">
+Use the Python SDK.
+  </Tab>
+</Tabs>
+
+<Accordions type="single">
+  <Accordion title="Is BYOK free?">
+  Default is <ByokAddonPrice />.
+  </Accordion>
+</Accordions>
+`,
+      );
+
+      const seenPaths: string[] = [];
+      const docs = await loadDocsFromDirectory(tmpdir, 'https://nrouter.ai/docs', {
+        preprocess(raw, relPath) {
+          seenPaths.push(relPath);
+          return raw
+            .replace(/<ByokAddonPrice\s*\/>/g, '$20/mo')
+            .replace(/<ByokTokenLimit\s*\/>/g, '500M tokens/mo');
+        },
+      });
+
+      expect(seenPaths).toEqual(['guides/byok.mdx']);
+      expect(docs).toHaveLength(1);
+      const content = docs[0]!.content;
+      expect(content).toContain('Cost is $20/mo with 500M tokens/mo limit.');
+      expect(content).toContain('#### TypeScript');
+      expect(content).toContain('#### Python');
+      expect(content).toContain('### Is BYOK free?');
+      expect(content).toContain('Default is $20/mo.');
+      // Fenced code blocks are preserved untouched
+      expect(content).toContain(`const tag = '<Accordion title="literal">';`);
+      // MDX wrapper tags outside code blocks are removed
+      expect(content).not.toContain('<Accordions');
+      expect(content).not.toContain('</Accordions>');
+      expect(content).not.toContain('<Tabs');
+      expect(content).not.toContain('</Tabs>');
+      expect(content).not.toContain('<Tab ');
+      expect(content).not.toContain('</Tab>');
+      expect(content).not.toContain('</Accordion>');
+    } finally {
+      await fs.rm(tmpdir, { recursive: true, force: true });
+    }
+  });
+
+  it('unwrapMdxContainers handles plain markdown without altering it', () => {
+    expect(unwrapMdxContainers('Hello **world**.')).toBe('Hello **world**.');
   });
 });
 

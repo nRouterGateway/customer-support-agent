@@ -1,4 +1,4 @@
-import type { PayloadLimits, ConfidenceThresholds, ResolvedConfig, SupportAgentConfig, KnowledgeStore, KnowledgeIndex } from './types.js';
+import type { PayloadLimits, ConfidenceThresholds, ResolvedConfig, SupportAgentConfig, KnowledgeStore, KnowledgeIndex, FaqEntry } from './types.js';
 import { SupportAgentError } from './errors.js';
 import { createClient } from './client.js';
 import { createMemoryKnowledgeStore } from './knowledge/store.js';
@@ -10,6 +10,7 @@ export const DEFAULT_TOP_K = 5;
 export const DEFAULT_MAX_TOKENS = 1024;
 export const DEFAULT_MAX_TOOL_STEPS = 4;
 export const DEFAULT_AGENT_NAME = 'Support';
+export const DEFAULT_TURN_TIMEOUT_MS = 60_000;
 export const MIN_WEB_SEARCH_TIMEOUT_MS = 1000;
 export const MAX_WEB_SEARCH_TIMEOUT_MS = 60_000;
 
@@ -189,10 +190,38 @@ export function resolveConfig(config: SupportAgentConfig): ResolvedConfig {
   }
   const maskPii = config.maskPii !== false;
 
-  if (config.curatedAnswers !== undefined && typeof config.curatedAnswers !== 'boolean') {
-    throw new SupportAgentError('invalid_config', 'curatedAnswers must be a boolean');
+  let curatedAnswers: boolean;
+  let curatedAnswerEntries: readonly FaqEntry[] | null | undefined;
+  if (config.curatedAnswers === undefined || config.curatedAnswers === true) {
+    curatedAnswers = true;
+    curatedAnswerEntries = undefined;
+  } else if (config.curatedAnswers === false) {
+    curatedAnswers = false;
+    curatedAnswerEntries = null;
+  } else if (Array.isArray(config.curatedAnswers)) {
+    for (const entry of config.curatedAnswers) {
+      if (
+        !isPlainObject(entry) ||
+        typeof entry.question !== 'string' ||
+        !(entry.match instanceof RegExp) ||
+        typeof entry.answer !== 'string' ||
+        !isPlainObject(entry.source) ||
+        typeof entry.source.title !== 'string' ||
+        typeof entry.source.url !== 'string'
+      ) {
+        throw new SupportAgentError('invalid_config', 'curatedAnswers entries must have question, match RegExp, answer, and source');
+      }
+    }
+    curatedAnswerEntries = config.curatedAnswers;
+    curatedAnswers = config.curatedAnswers.length > 0;
+  } else {
+    throw new SupportAgentError('invalid_config', 'curatedAnswers must be a boolean or an array of FaqEntry');
   }
-  const curatedAnswers = config.curatedAnswers !== false;
+
+  const turnTimeoutMs = config.turnTimeoutMs !== undefined ? config.turnTimeoutMs : DEFAULT_TURN_TIMEOUT_MS;
+  if (!Number.isInteger(turnTimeoutMs) || turnTimeoutMs < 100 || turnTimeoutMs > 300_000) {
+    throw new SupportAgentError('invalid_config', 'turnTimeoutMs must be an integer between 100 and 300000');
+  }
 
   const webSearch = config.webSearch === false || config.webSearch === undefined ? null : config.webSearch;
   if (webSearch && webSearch.timeoutMs !== undefined) {
@@ -229,5 +258,7 @@ export function resolveConfig(config: SupportAgentConfig): ResolvedConfig {
     hooks: config.hooks ?? {},
     maskPii,
     curatedAnswers,
+    ...(curatedAnswerEntries !== undefined ? { curatedAnswerEntries } : {}),
+    turnTimeoutMs,
   };
 }

@@ -5,6 +5,7 @@ import {
   buildJevSystemOnePayload,
   isValidJevSupportCategory,
   JEV_MODEL,
+  JEV_MAX_INPUT_CHARS,
   JEV_SUPPORT_CATEGORIES,
   JEV_SUPPORT_CRITERIA,
 } from '../src/jev.js';
@@ -76,7 +77,7 @@ describe('jev classification module', () => {
         model: JEV_MODEL,
         input: 'Show me the trace canvas in the dashboard',
       }),
-      undefined,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
 
@@ -261,7 +262,7 @@ describe('jev classification module', () => {
     expect(request).toHaveBeenCalledWith(
       '/decisions',
       expect.objectContaining({ model: 'nrouter/auto' }),
-      expect.objectContaining({ signal: ac.signal }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(belowThreshold.category).toBe('quota_fallback');
 
@@ -287,6 +288,64 @@ describe('jev classification module', () => {
       expect(res.category, q).toBe('quota_fallback');
       expect(res.isVectorGrounded, q).toBe(true);
       expect(res.confidence, q).toBeLessThan(0.95);
+    }
+  });
+
+  it('uses word-boundary /\\bdemo\\b/i so words like demonstrate and demographic do not false-positive as booking', () => {
+    expect(classifyLocal('Can you demonstrate how fallback works?').category).not.toBe('booking');
+    expect(classifyLocal('What demographic data is logged?').category).not.toBe('booking');
+    expect(classifyLocal('Can I get a quick demo?').category).toBe('booking');
+  });
+
+  it('uses public AI safety guardrails wording in criteria and explanations', () => {
+    expect(JEV_SUPPORT_CRITERIA.guardrails).toContain('AI safety guardrails');
+    expect(classifyLocal('How do guardrails work?').explanation).toContain('AI safety guardrails');
+  });
+
+  it('masks PII/secrets and caps input at 8000 chars before calling POST /v1/decisions', async () => {
+    const request = vi.fn().mockResolvedValue({
+      status: 200,
+      text: JSON.stringify({ answers: { choice: { choice: 'general_inquiry', confidence: 0.9 } } }),
+    });
+    const fakeClient = { nr: { request } } as unknown as nRouter;
+    const secret = ['sk', '-proj-', 'secret9876543210'].join('');
+    const longQuestion = `Email alice@example.com with ${secret} ` + 'x'.repeat(10_000);
+
+    await classifyWithJev(fakeClient, longQuestion);
+
+    expect(request).toHaveBeenCalledTimes(1);
+    const sentPayload = request.mock.calls[0]![1] as { input: string };
+    expect(sentPayload.input).toContain('[email]');
+    expect(sentPayload.input).toContain('[secret]');
+    expect(sentPayload.input).not.toContain('alice@example.com');
+    expect(sentPayload.input).not.toContain(secret);
+    expect(sentPayload.input.length).toBeLessThanOrEqual(JEV_MAX_INPUT_CHARS);
+  });
+
+  it('enforces timeout and falls back to classifyLocal without unhandled rejections', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const slowClient = {
+        nr: {
+          request: vi.fn().mockImplementation(
+            (_path: string, _payload: unknown, opts?: { signal?: AbortSignal }) =>
+              new Promise((_resolve, reject) => {
+                opts?.signal?.addEventListener('abort', () => {
+                  setTimeout(() => reject(new Error('late abort')), 10);
+                });
+              }),
+          ),
+        },
+      } as unknown as nRouter;
+
+      const res = await classifyWithJev(slowClient, 'How do I add an MCP server?', { timeoutMs: 30 });
+      expect(res.category).toBe('mcp');
+      await new Promise((r) => setTimeout(r, 50));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
     }
   });
 });

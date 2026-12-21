@@ -179,4 +179,42 @@ describe('runToolPhase', () => {
     expect(JSON.stringify(fakeClient.nr.request.mock.calls[1])).toContain('backup-model');
     expect(JSON.stringify(fakeClient.nr.request.mock.calls[1])).not.toContain('primary-model');
   });
+
+  it('masks PII and secrets in tool outputs sent back to subsequent LLM turns', async () => {
+    const fakeClient = { nr: { request: vi.fn() } } as any;
+    let calls = 0;
+    fakeClient.nr.request.mockImplementation(async () => {
+      calls++;
+      const message = calls === 1
+        ? { role: 'assistant', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{}' } }] }
+        : { role: 'assistant', content: 'done' };
+      return {
+        status: 200,
+        headers: { get: () => null },
+        text: JSON.stringify({ choices: [{ message }] }),
+        contentType: 'application/json',
+      };
+    });
+
+    const leakKey = ['sk', '-proj-', 'secret1234567890'].join('');
+    const tool: AgentTool = {
+      definition: { type: 'function', function: { name: 'lookup' } },
+      execute: vi.fn().mockResolvedValue({
+        owner: 'owner@example.com',
+        phone: 'office/555-123-4567',
+        nested: [`token ${leakKey}`],
+      }),
+    };
+    const cfg = { client: fakeClient, models: ['test-model'], tools: [tool], maxToolSteps: 2, maskPii: true } as any;
+
+    await runToolPhase(cfg, [{ role: 'user', content: 'hi' }], vi.fn());
+
+    const secondCall = JSON.stringify(fakeClient.nr.request.mock.calls[1]);
+    expect(secondCall).not.toContain('owner@example.com');
+    expect(secondCall).not.toContain('555-123-4567');
+    expect(secondCall).not.toContain(leakKey);
+    expect(secondCall).toContain('[email]');
+    expect(secondCall).toContain('[phone]');
+    expect(secondCall).toContain('[secret]');
+  });
 });

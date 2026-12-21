@@ -281,6 +281,16 @@ export interface ConfidenceThresholds {
   medium: number;
 }
 
+/** One reviewed answer to a common question, served without retrieval or a model call. */
+export interface FaqEntry {
+  /** A representative question; it must match `match` (pinned by a test). */
+  question: string;
+  /** Tested against the lower-cased latest user message. The first matching entry wins. */
+  match: RegExp;
+  answer: string;
+  source: Citation;
+}
+
 export interface SupportAgentConfig {
   /** nRouter virtual key (sk-nrouter-…). Required unless `client` is supplied. */
   apiKey?: string;
@@ -330,9 +340,12 @@ export interface SupportAgentConfig {
   /**
    * Answer a small set of common nRouter questions from built-in, reviewed
    * answers before retrieval (default true). Set false when the agent supports
-   * a product other than nRouter, so every turn uses your own knowledge.
+   * a product other than nRouter, or pass an array of custom `FaqEntry` items
+   * to inject product-specific curated answers.
    */
-  curatedAnswers?: boolean;
+  curatedAnswers?: boolean | readonly FaqEntry[];
+  /** Maximum total wall-clock budget for one turn in milliseconds (default 60000). */
+  turnTimeoutMs?: number;
 }
 
 /** Config after defaults are applied and validation passed. */
@@ -361,6 +374,8 @@ export interface ResolvedConfig {
   hooks: SupportAgentHooks;
   maskPii: boolean;
   curatedAnswers: boolean;
+  curatedAnswerEntries?: readonly FaqEntry[] | null;
+  turnTimeoutMs: number;
 }
 
 export interface ChatTurn {

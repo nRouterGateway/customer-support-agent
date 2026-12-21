@@ -22,12 +22,17 @@ export type { NRouterWebSearchOptions } from './nrouter-web-search.js';
 export { toSSE, encodeEvent } from './sse.js';
 export { validateFeedback } from './feedback.js';
 export { maskPii } from './pii.js';
+export { DEFAULT_TIMEOUT_MS } from './client.js';
+export { DEFAULT_TURN_TIMEOUT_MS } from './config.js';
+export { curatedAnswer, FAQ_ENTRIES } from './curated-answers.js';
 export {
   classifyLocal,
   classifyWithJev,
   buildJevSystemOnePayload,
   isValidJevSupportCategory,
   JEV_MODEL,
+  JEV_MAX_INPUT_CHARS,
+  JEV_DEFAULT_TIMEOUT_MS,
   JEV_SUPPORT_CATEGORIES,
   JEV_SUPPORT_CRITERIA,
   type JevSupportCategory,

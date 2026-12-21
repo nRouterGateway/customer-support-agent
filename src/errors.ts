@@ -22,9 +22,16 @@ export class SupportAgentError extends Error {
   }
 }
 
-/** Replace nRouter keys (sk-nrouter-…) and any listed secret strings with a placeholder. */
+/** Replace nRouter keys (sk-nrouter-…), provider secrets, tokens, PEM keys, and any listed secret strings with a placeholder. */
 export function redact(text: string, secrets?: string[]): string {
-  let result = text.replace(/sk-nrouter-[A-Za-z0-9_-]+/g, '[redacted]');
+  let result = text
+    .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, '[redacted]')
+    .replace(/sk-nrouter-[A-Za-z0-9_-]+/g, '[redacted]')
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{2,}\b/g, '[redacted]')
+    .replace(/\bsk-[A-Za-z0-9_-]{10,}/g, '[redacted]')
+    .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16,}\b/g, '[redacted]')
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, '[redacted]');
   if (secrets) {
     for (const secret of secrets) {
       if (secret.length >= 8) {

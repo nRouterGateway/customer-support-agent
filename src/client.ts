@@ -5,6 +5,8 @@ import type { CostEvent } from './types.js';
 import { SupportAgentError } from './errors.js';
 import { maskPii, maskMessageContent } from './pii.js';
 
+export const DEFAULT_TIMEOUT_MS = 60_000;
+
 /** `defaultHeaders` are sent on every gateway call; none are added unless the caller supplies them. */
 export function createClient(
   apiKey: string,
@@ -14,7 +16,7 @@ export function createClient(
   if (!apiKey || apiKey.trim() === '') {
     throw new SupportAgentError('invalid_config', 'API key must not be empty');
   }
-  return new nRouter({ apiKey, baseURL, ...(defaultHeaders ? { defaultHeaders } : {}) });
+  return new nRouter({ apiKey, baseURL, timeout: DEFAULT_TIMEOUT_MS, ...(defaultHeaders ? { defaultHeaders } : {}) });
 }
 
 /** Embed texts via the SDK. Returns one vector per input, in order. */
@@ -89,6 +91,29 @@ export async function streamChat(
 
   async function* generateChunks() {
     for await (const chunk of result.chunks) {
+      const raw = chunk.raw as Record<string, unknown> | undefined;
+      if (raw && typeof raw === 'object') {
+        if (typeof raw.model === 'string' && raw.model.trim() !== '') {
+          if (!cost.actualModel || cost.actualModel === 'nrouter/auto') {
+            cost.actualModel = raw.model;
+          }
+        }
+        const usageObj =
+          (raw.usage && typeof raw.usage === 'object' ? raw.usage : undefined) ??
+          (raw.response && typeof raw.response === 'object' && 'usage' in raw.response
+            ? (raw.response as { usage?: unknown }).usage
+            : undefined);
+        if (usageObj && typeof usageObj === 'object') {
+          const u = usageObj as { cost?: unknown; cost_status?: unknown };
+          if (u.cost_status === 'exact' && typeof u.cost === 'number' && Number.isFinite(u.cost) && u.cost > 0) {
+            cost.costUsd = u.cost;
+            cost.status = 'exact';
+          } else if (u.cost_status === 'unpriced') {
+            cost.costUsd = null;
+            cost.status = 'unpriced';
+          }
+        }
+      }
       if (chunk.delta && chunk.delta.length > 0) {
         yield chunk.delta;
       }
@@ -169,11 +194,12 @@ export function costFromMeta(
     costUsd = null;
   }
   
-  const metaRouting = meta.routing ?? meta['x-nr-routing'] ?? undefined;
+  const rawRouting = meta.routing ?? meta['x-nr-routing'];
+  const metaRouting = typeof rawRouting === 'string' && rawRouting.trim() !== '' ? rawRouting : undefined;
   const res: RequestCost = {
     costUsd,
     status: (priced && costUsd !== null) ? 'exact' : 'unpriced',
-    routing: meta.routing ?? meta['x-nr-routing'] ?? undefined,
+    ...(metaRouting !== undefined ? { routing: metaRouting } : {}),
   };
   
   if (meta.requestId) {

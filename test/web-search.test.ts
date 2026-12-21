@@ -137,6 +137,18 @@ describe('runWebSearchDetailed', () => {
     };
     expect(await runWebSearch(provider, 'q')).toEqual([{ title: 't', url: 'https://u', snippet: 's' }]);
   });
+
+  it('invokes onError callback on provider throw or timeout while preserving return shape', async () => {
+    const onError = vi.fn();
+    const throwing: WebSearchProvider = { label: 'test', reportsCost: true, search: async () => { throw new Error('boom'); } };
+    expect(await runWebSearchDetailed(throwing, 'q', { onError })).toEqual({ sources: [], cost: 'unknown' });
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    const onTimeout = vi.fn();
+    const hanging: WebSearchProvider = { label: 'test', search: () => new Promise(() => {}) };
+    expect(await runWebSearchDetailed(hanging, 'q', { timeoutMs: 20, onError: onTimeout })).toEqual({ sources: [] });
+    expect(onTimeout).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('createWebSearchTool', () => {

@@ -159,10 +159,26 @@ describe('resolveConfig', () => {
     expect(() => resolveConfig({ ...validBaseConfig, maskPii: 'yes' as any })).toThrowError(SupportAgentError);
   });
 
-  it('resolves curatedAnswers default true, respects false, and rejects non-booleans', () => {
+  it('resolves curatedAnswers default true, respects false, accepts custom FaqEntry[], and rejects invalid values', () => {
     expect(resolveConfig(validBaseConfig).curatedAnswers).toBe(true);
     expect(resolveConfig({ ...validBaseConfig, curatedAnswers: false }).curatedAnswers).toBe(false);
+    const custom = resolveConfig({
+      ...validBaseConfig,
+      curatedAnswers: [
+        { question: 'Q?', match: /q/, answer: 'A.', source: { title: 'Doc', url: 'https://example.com' } },
+      ],
+    });
+    expect(custom.curatedAnswers).toBe(true);
+    expect(custom.curatedAnswerEntries).toHaveLength(1);
     expect(() => resolveConfig({ ...validBaseConfig, curatedAnswers: 'no' as any })).toThrowError(SupportAgentError);
+    expect(() => resolveConfig({ ...validBaseConfig, curatedAnswers: [{ bad: true } as any] })).toThrowError(SupportAgentError);
+  });
+
+  it('defaults turnTimeoutMs to 60000 and validates bounds', () => {
+    expect(resolveConfig(validBaseConfig).turnTimeoutMs).toBe(60_000);
+    expect(resolveConfig({ ...validBaseConfig, turnTimeoutMs: 5000 }).turnTimeoutMs).toBe(5000);
+    expect(() => resolveConfig({ ...validBaseConfig, turnTimeoutMs: 50 })).toThrowError(SupportAgentError);
+    expect(() => resolveConfig({ ...validBaseConfig, turnTimeoutMs: 999_999 })).toThrowError(SupportAgentError);
   });
 
   describe('model list', () => {
