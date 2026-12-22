@@ -1,13 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { createClient, embed, streamChat, costFromMeta } from '../src/client.js';
+import { createClient, embed, streamChat, costFromMeta, DEFAULT_TIMEOUT_MS } from '../src/client.js';
 import { SupportAgentError } from '../src/errors.js';
-import { nRouter } from '@nrouter_ai/sdk';
+import { nRouter, metaFromHeaders } from '@nrouter_ai/sdk';
 
 describe('client', () => {
   describe('createClient', () => {
-    it('creates a client with valid key', () => {
+    it('creates a client with valid key and 60s timeout', () => {
       const client = createClient('sk-nrouter-test');
       expect(client).toBeInstanceOf(nRouter);
+      expect(DEFAULT_TIMEOUT_MS).toBe(60_000);
+      expect((client as any).timeout).toBe(60_000);
     });
 
     it('sends no extra headers unless the caller supplies them', () => {
@@ -254,6 +256,73 @@ describe('client', () => {
         parts.push(c);
       }
       expect(parts).toEqual(['hello', ' world']);
+    });
+
+    it('settles exact cost, actualModel, and routingChain from final SSE usage chunk and SDK 3.1.9 headers', async () => {
+      const client = Object.create(nRouter.prototype);
+      const headers = new Headers({
+        'x-nr-request-id': 'req_stream_1',
+        'x-nr-cost-status': 'pending',
+        'x-nr-routing': 'fallback:1',
+        'x-nr-model': 'nrouter/auto',
+      });
+      const meta = metaFromHeaders(headers);
+      expect(meta.routing).toBe('fallback:1');
+
+      client.nr = {
+        stream: async () => {
+          async function* chunks() {
+            yield { delta: 'hi', raw: { model: 'openai/gpt-5-mini' } };
+            yield {
+              delta: '',
+              raw: {
+                model: 'openai/gpt-5-mini',
+                usage: {
+                  prompt_tokens: 10,
+                  completion_tokens: 5,
+                  cost: 0.00125,
+                  cost_status: 'exact',
+                },
+              },
+            };
+          }
+          return { meta, chunks: chunks() };
+        },
+      };
+
+      const answer = await streamChat(client, { model: 'nrouter/auto', messages: [], maxTokens: 10 });
+      expect(answer.cost.status).toBe('unpriced');
+      expect(answer.cost.routingChain).toBe('fallback:1');
+
+      const parts = [];
+      for await (const c of answer.chunks) parts.push(c);
+      expect(parts).toEqual(['hi']);
+      expect(answer.cost).toMatchObject({
+        costUsd: 0.00125,
+        status: 'exact',
+        requestId: 'req_stream_1',
+        actualModel: 'openai/gpt-5-mini',
+        routingChain: 'fallback:1',
+      });
+    });
+
+    it('keeps streamed cost unpriced when final SSE chunk reports unpriced or zero cost', async () => {
+      const client = Object.create(nRouter.prototype);
+      client.nr = {
+        stream: async () => {
+          async function* chunks() {
+            yield { delta: 'ok', raw: { model: 'openai/gpt-5-mini' } };
+            yield { delta: '', raw: { usage: { cost: 0, cost_status: 'exact' } } };
+            yield { delta: '', raw: { usage: { cost_status: 'unpriced' } } };
+          }
+          return { meta: { cost: null, costStatus: 'pending' }, chunks: chunks() };
+        },
+      };
+
+      const answer = await streamChat(client, { model: 'm', messages: [], maxTokens: 10 });
+      for await (const _ of answer.chunks) { /* drain */ }
+      expect(answer.cost.costUsd).toBeNull();
+      expect(answer.cost.status).toBe('unpriced');
     });
   });
 

@@ -35,13 +35,13 @@ The spend logs surface transparent accounting for every inference call:
 ## Request Debug & Trace Canvas (`/[org]/debug`)
 
 The trace canvas provides high-precision debugging for every request:
-- **Pipeline Canvas:** An interactive node graph detailing the request path across Edge WAF, safety checks, Cortex scoring, credit reservation, upstream dispatch, and settlement.
+- **Pipeline Canvas:** An interactive node graph detailing the request path across Edge WAF, safety checks, AI safety scoring, credit reservation, upstream dispatch, and settlement.
 - **Timeline Gantt:** High-precision waterfall trace showing the 7 canonical execution stages:
   1. Edge WAF: Pre-auth size, method, and URI validation.
   2. Gate 0: Platform and tenant emergency safety hold evaluation.
   3. Phase 1: In-memory model access ACLs and virtual key validation.
   4. Phase 2: RPM, TPM, RPS, and RPD rate limit token bucket consumption.
-  5. Phase 3: Cortex moderation and prompt injection classification over mTLS.
+  5. Phase 3: AI safety moderation and prompt injection classification over mTLS.
   6. Phase 4: Two-tier credit reservation and plan allowance hold.
   7. Phase 5: Upstream provider execution, streaming response, and spend settlement.
 - **Answer Inspector:** Deep inspection drawer showing prompt transformations, system prompt injection checks, and response headers (`x-nr-request-id`, `x-nr-request-cost`).

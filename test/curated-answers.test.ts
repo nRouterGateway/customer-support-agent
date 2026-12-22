@@ -135,4 +135,27 @@ describe('FAQ answers', () => {
       expect(citation.citations[0]?.url, entry.question).toBe(entry.source.url);
     }
   });
+
+  it('reflects current BYOK fair-use/Free-BYOK mode, platform 429 pot limits, and truthful response cache billing', () => {
+    const byokProviders = answerText('Do I need a separate API key for each model provider?') ?? '';
+    expect(byokProviders).toContain('$20/mo default');
+    expect(byokProviders).toContain('$0/mo');
+    expect(byokProviders).toContain('500M tokens/mo');
+
+    const plans = answerText('What do the nRouter plans include?') ?? '';
+    expect(plans).toContain('$20/mo default');
+    expect(plans).toContain('Free BYOK mode');
+    expect(plans).toContain('500M tokens/mo');
+
+    const rateLimit = answerText('Why am I getting HTTP 429?') ?? '';
+    expect(rateLimit).toContain('pot_spend_limit_exceeded');
+    expect(rateLimit).toContain('$50/day');
+    expect(rateLimit).toContain('$199/month');
+
+    const caching = answerText('How does nRouter response caching work?') ?? '';
+    expect(caching).toContain('does not guarantee a lower charge');
+    expect(caching).toContain('stored original total cost');
+    expect(caching).toContain('BYOK-funded hits');
+    expect(caching).not.toContain('so it is cheaper, not free');
+  });
 });

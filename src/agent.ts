@@ -72,24 +72,24 @@ export const PLAYBOOK: Record<JevSupportCategory, SupportPlaybookEntry> = {
   },
   billing: {
     action: 'guide_billing',
-    route: 'https://app.nrouter.ai/billing',
+    route: 'https://app.nrouter.ai/{org}/billing',
     requiresDocs: true,
     escalateToHuman: false,
-    template: 'Review your credit balance, platform fee tier, and promo/hack pot allowances in Billing.',
+    template: 'Review your credit balance (0% platform fee), BYOK plan, and promo/hack pot allowances in Billing at https://app.nrouter.ai/{org}/billing.',
   },
   api_keys: {
     action: 'guide_api_keys',
-    route: 'https://app.nrouter.ai/keys',
+    route: 'https://app.nrouter.ai/{org}/keys',
     requiresDocs: true,
     escalateToHuman: false,
-    template: 'Create and manage sk-nrouter-* keys from the Keys page in the dashboard.',
+    template: 'Create and manage sk-nrouter-* keys from the Keys page in your organization dashboard (https://app.nrouter.ai/{org}/keys).',
   },
   virtual_keys: {
     action: 'guide_virtual_keys',
-    route: 'https://app.nrouter.ai/keys',
+    route: 'https://app.nrouter.ai/{org}/keys',
     requiresDocs: true,
     escalateToHuman: false,
-    template: 'Configure per-key spend ceilings, RPM/TPM limits, and model allow/deny lists in Keys.',
+    template: 'Configure per-key spend ceilings, RPM/TPM limits, and model allow/deny lists in Keys (https://app.nrouter.ai/{org}/keys).',
   },
   guardrails: {
     action: 'guide_guardrails',
@@ -172,16 +172,43 @@ function toErrorEvent(safeErr: SafeError): AgentEvent {
 export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
   const cfg = resolveConfig(config);
 
-  async function* uncachedChat(req: unknown, ctx?: import('./types.js').TrustedContext): AsyncIterable<AgentEvent> {
+  async function* uncachedChat(
+    req: unknown,
+    ctx?: import('./types.js').TrustedContext,
+    preValidated?: { req: ChatRequest; ctx: import('./types.js').TrustedContext },
+  ): AsyncIterable<AgentEvent> {
     const requestStartedAt = Date.now();
+    const turnController = new AbortController();
+    const cleanupFns: Array<() => void> = [];
     try {
-      const validatedReq = validateChatRequest(req, cfg.limits);
-      const validatedCtx = ctx ? validateTrustedContext(ctx) : {};
+      const validatedReq = preValidated ? preValidated.req : validateChatRequest(req, cfg.limits);
+      const validatedCtx = preValidated ? preValidated.ctx : (ctx ? validateTrustedContext(ctx) : {});
+
+      if (validatedReq.signal) {
+        if (validatedReq.signal.aborted) {
+          turnController.abort(validatedReq.signal.reason);
+        } else {
+          const onAbort = () => turnController.abort(validatedReq.signal?.reason);
+          validatedReq.signal.addEventListener('abort', onAbort, { once: true });
+          cleanupFns.push(() => validatedReq.signal?.removeEventListener('abort', onAbort));
+        }
+      }
+      const turnTimer = setTimeout(() => {
+        const err = new Error('Turn timed out');
+        err.name = 'AbortError';
+        turnController.abort(err);
+      }, cfg.turnTimeoutMs);
+      cleanupFns.push(() => clearTimeout(turnTimer));
+      const turnSignal = turnController.signal;
+
       const question = latestQuestion(validatedReq.messages);
+      const safeQuestion = cfg.maskPii ? maskPii(question) : question;
       // A request for a human or a meeting must reach the escalation and booking
       // logic below, so the FAQ never answers it.
       const wantsHandoff = matchesHumanIntent(question) || (cfg.booking !== null && matchesBookingIntent(question));
-      const curated = cfg.curatedAnswers && !wantsHandoff ? curatedAnswer(question) : undefined;
+      const curated = cfg.curatedAnswers && !wantsHandoff
+        ? curatedAnswer(question, cfg.curatedAnswerEntries ?? undefined)
+        : undefined;
       if (curated) {
         for (const event of curated) yield event;
         if (cfg.hooks.onTurnMetrics) callHook(cfg.hooks, 'onTurnMetrics', {
@@ -207,7 +234,7 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
           userId: validatedCtx.userId,
           ...(validatedCtx.sessionId ? { sessionId: validatedCtx.sessionId } : {}),
           question,
-          signal: validatedReq.signal,
+          signal: turnSignal,
         });
         if (accountContext !== undefined && accountContext !== null && typeof accountContext !== 'string') {
           throw new Error('account data provider must return text or null');
@@ -220,9 +247,9 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
         chunks = cfg.knowledgeCorpus.filter(chunk => !chunk.audiences?.length || chunk.audiences.some(a => validatedCtx.audiences?.includes(a)));
       } else {
         try {
-          chunks = await retrieve(cfg, question, { audiences: validatedCtx.audiences, tenantId: validatedCtx.tenantId, signal: validatedReq.signal });
+          chunks = await retrieve(cfg, question, { audiences: validatedCtx.audiences, tenantId: validatedCtx.tenantId, signal: turnSignal });
         } catch (err) {
-          if (validatedReq.signal?.aborted || (err as Error)?.name === 'AbortError') throw err;
+          if (turnSignal.aborted || validatedReq.signal?.aborted || (err as Error)?.name === 'AbortError') throw err;
           chunks = [];
         }
       }
@@ -238,26 +265,43 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
       if (!smallTalk && conf.level === 'low' && cfg.webSearch && searchAllowed(cfg.webSearch, question)) {
         webSearched = true;
         yield { type: 'tool_call', tool: 'web_search', title: 'Searched ' + cfg.webSearch.label, status: 'running' };
+        let searchFailed = false;
         try {
-          const searched = await runWebSearchDetailed(cfg.webSearch, question, { signal: validatedReq.signal, timeoutMs: cfg.webSearch.timeoutMs });
+          const searched = await runWebSearchDetailed(cfg.webSearch, question, {
+            signal: turnSignal,
+            timeoutMs: cfg.webSearch.timeoutMs,
+            onError: () => { searchFailed = true; },
+          });
           webSources = searched.sources;
           searchCost = searched.cost;
-          yield { type: 'tool_call', tool: 'web_search', title: 'Searched ' + cfg.webSearch.label, status: 'done' };
-        } catch (err) {
+          yield { type: 'tool_call', tool: 'web_search', title: 'Searched ' + cfg.webSearch.label, status: searchFailed ? 'error' : 'done' };
+        } catch {
+          if (cfg.webSearch.reportsCost) searchCost = 'unknown';
           yield { type: 'tool_call', tool: 'web_search', title: 'Searched ' + cfg.webSearch.label, status: 'error' };
         }
       }
       
       let citations = buildCitations(chunks, webSources);
-      yield { type: 'confidence', level: conf.level, score: conf.score, webSearched };
-      if (citations.length > 0) {
-        yield { type: 'citations', citations };
-      }
-      
       // Similar-looking docs can still not answer the question. When a search is
       // available and has not run, the model is asked to say so with a marker, and
       // the search runs then. Not with host tools: a second answer would run them twice.
       const detectMiss = !smallTalk && !webSearched && !!cfg.webSearch && cfg.tools.length === 0;
+      let preambleEmitted = false;
+      function* emitPreamble(): Generator<AgentEvent> {
+        if (preambleEmitted) return;
+        preambleEmitted = true;
+        yield { type: 'confidence', level: conf.level, score: conf.score, webSearched };
+        if (citations.length > 0) {
+          yield { type: 'citations', citations };
+        }
+      }
+      // When miss detection is inactive, emit confidence & citations immediately.
+      // When miss detection is active, defer them until we know whether a late
+      // web_search will run so SSE order stays strictly tool_call -> confidence -> citations -> tokens.
+      if (!detectMiss) {
+        yield* emitPreamble();
+      }
+      
       const system = buildSystemPrompt({
         agentName: cfg.agentName,
         instructions: cfg.instructions,
@@ -274,8 +318,11 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
       let mem;
       if (validatedCtx.sessionId && cfg.memoryStore) {
         mem = createMemory({ store: cfg.memoryStore(validatedCtx.sessionId) });
-        const latestUserMsg = validatedReq.messages[validatedReq.messages.length - 1];
-        await mem.add(latestUserMsg as unknown as import('@nrouter_ai/sdk').ChatMessage);
+        const latestUserMsg = validatedReq.messages[validatedReq.messages.length - 1]!;
+        const storedUserMsg = cfg.maskPii
+          ? { ...latestUserMsg, content: maskMessageContent(latestUserMsg.content) }
+          : latestUserMsg;
+        await mem.add(storedUserMsg as unknown as import('@nrouter_ai/sdk').ChatMessage);
         const past = await mem.messages();
         history = past.map(m => ({ role: m.role as 'user'|'assistant', content: m.content as any }));
       }
@@ -304,7 +351,7 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
             hostToolRan = true;
             phaseEvents.push({ type: 'tool_call', tool: ev.tool, title: ev.title, status: ev.status });
             if (cfg.hooks.onToolCall) callHook(cfg.hooks, 'onToolCall', ev);
-         }, validatedReq.signal, model);
+         }, turnSignal, model);
          
          if (cfg.tools && cfg.tools.length > 0) {
            return {
@@ -322,7 +369,7 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
             model,
             messages: tResult.messages,
             maxTokens: cfg.maxTokens,
-            signal: validatedReq.signal,
+            signal: turnSignal,
             maskPii: cfg.maskPii
          });
          
@@ -349,11 +396,13 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
                      if (opening.length < MISS_MARKER.length && MISS_MARKER.startsWith(opening)) continue;
                      deciding = false;
                      if (opening.startsWith(MISS_MARKER)) { missed = true; continue; }
+                     yield* emitPreamble();
                      fullResponse += held;
                      tokensEmitted = true;
                      yield { type: 'token', text: held };
                      continue;
                   }
+                  yield* emitPreamble();
                   fullResponse += chunk;
                   tokensEmitted = true;
                   yield { type: 'token', text: chunk };
@@ -366,10 +415,12 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
                }
                if (deciding && held !== '') {
                   // The stream ended while still undecided: it was an ordinary, very short answer.
+                  yield* emitPreamble();
                   fullResponse += held;
                   tokensEmitted = true;
                   yield { type: 'token', text: held };
                }
+               yield* emitPreamble();
                costEvent = sResult.cost;
                return;
             } catch (err) {
@@ -408,23 +459,25 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
             if (searchAllowed(cfg.webSearch, question)) {
                webSearched = true;
                yield { type: 'tool_call', tool: 'web_search', title: 'Searched ' + cfg.webSearch.label, status: 'running' };
+               let searchFailed = false;
                try {
-                  const searched = await runWebSearchDetailed(cfg.webSearch, question, { signal: validatedReq.signal, timeoutMs: cfg.webSearch.timeoutMs });
+                  const searched = await runWebSearchDetailed(cfg.webSearch, question, {
+                    signal: turnSignal,
+                    timeoutMs: cfg.webSearch.timeoutMs,
+                    onError: () => { searchFailed = true; },
+                  });
                   webSources = searched.sources;
                   searchCost = searched.cost;
-                  yield { type: 'tool_call', tool: 'web_search', title: 'Searched ' + cfg.webSearch.label, status: 'done' };
+                  yield { type: 'tool_call', tool: 'web_search', title: 'Searched ' + cfg.webSearch.label, status: searchFailed ? 'error' : 'done' };
                } catch {
                   // The first reply was held back, so the visitor has nothing yet: a broken
                   // search must not also cost them the answer. A sent search may have been charged.
                   if (cfg.webSearch.reportsCost) searchCost = 'unknown';
                   yield { type: 'tool_call', tool: 'web_search', title: 'Searched ' + cfg.webSearch.label, status: 'error' };
                }
-               if (webSources && webSources.length > 0) {
-                  // The list the visitor holds changes: web sources now lead it.
-                  citations = buildCitations(chunks, webSources);
-                  yield { type: 'citations', citations };
-               }
+               citations = buildCitations(chunks, webSources);
             }
+            yield* emitPreamble();
             // Answer again, from whatever there now is, without asking for the marker.
             yield* answer(buildSystemPrompt({
                agentName: cfg.agentName,
@@ -436,6 +489,7 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
             }));
          }
       } catch (err: any) {
+         yield* emitPreamble();
          const safeErr = toSafeError(err, config.apiKey ? [config.apiKey] : undefined);
          if (safeErr.code === 'guardrail_blocked' && webSearched && !tokensEmitted && !hostToolRan) {
             const systemRetry = buildSystemPrompt({
@@ -483,7 +537,7 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
          const questions = cfg.maskPii ? built.map(maskPii) : built;
          if (questions.length > 0) yield { type: 'suggestions', questions };
       }
-      if (cfg.booking && ((conf.level === 'low' && !smallTalk) || matchesBookingIntent(question))) {
+      if (cfg.booking && ((conf.level === 'low' && !smallTalk) || matchesBookingIntent(question) || matchesHumanIntent(question))) {
          yield { type: 'action', action: 'book_meeting', url: cfg.booking.url, label: cfg.booking.label };
       }
 
@@ -506,7 +560,7 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
       }
 
       if (mem && fullResponse) {
-         await mem.add({ role: 'assistant', content: fullResponse });
+         await mem.add({ role: 'assistant', content: cfg.maskPii ? maskPii(fullResponse) : fullResponse });
       }
 
       if (cfg.hooks.onTurnMetrics) {
@@ -523,7 +577,7 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
       if (matchesHumanIntent(question)) {
          if (cfg.hooks.onEscalation) {
             callHook(cfg.hooks, 'onEscalation', {
-               question,
+               question: safeQuestion,
                confidence: conf.level,
                webSearched,
                sessionId: validatedCtx.sessionId,
@@ -533,7 +587,7 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
       } else if (conf.level === 'low' && !smallTalk) {
          if (cfg.hooks.onEscalation) {
             callHook(cfg.hooks, 'onEscalation', {
-               question,
+               question: safeQuestion,
                confidence: conf.level,
                webSearched,
                sessionId: validatedCtx.sessionId,
@@ -545,8 +599,8 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
       if (conf.level === 'low' && !smallTalk) {
          if (cfg.hooks.onGap) {
             callHook(cfg.hooks, 'onGap', {
-               question,
-               normalized: normalizeQuestion(question),
+               question: safeQuestion,
+               normalized: normalizeQuestion(safeQuestion),
                confidence: conf.level,
                webSearched,
                sessionId: validatedCtx.sessionId
@@ -559,13 +613,26 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
       const safeErr = toSafeError(err, config.apiKey ? [config.apiKey] : undefined);
       yield toErrorEvent(safeErr);
       yield { type: 'done' };
+    } finally {
+      cleanupFns.forEach((fn) => fn());
     }
   }
 
   async function* chat(req: unknown, ctx?: import('./types.js').TrustedContext): AsyncIterable<AgentEvent> {
     // A dynamic authenticated account lookup must not replay data from a stale response cache entry.
     if (!cfg.responseCache || cfg.userDataProvider) { yield* uncachedChat(req, ctx); return; }
-    const key = responseCacheKey(req, ctx);
+    let validatedReq: ChatRequest;
+    let validatedCtx: import('./types.js').TrustedContext;
+    try {
+      validatedReq = validateChatRequest(req, cfg.limits);
+      validatedCtx = ctx ? validateTrustedContext(ctx) : {};
+    } catch (err: any) {
+      const safeErr = toSafeError(err, config.apiKey ? [config.apiKey] : undefined);
+      yield toErrorEvent(safeErr);
+      yield { type: 'done' };
+      return;
+    }
+    const key = responseCacheKey(validatedReq, validatedCtx);
     const cached = cfg.responseCache.get(key);
     if (cached) {
       if (cfg.hooks.onTurnMetrics) callHook(cfg.hooks, 'onTurnMetrics', {
@@ -575,7 +642,7 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
       return;
     }
     const events: AgentEvent[] = [];
-    for await (const event of uncachedChat(req, ctx)) { events.push(event); yield event; }
+    for await (const event of uncachedChat(validatedReq, validatedCtx, { req: validatedReq, ctx: validatedCtx })) { events.push(event); yield event; }
     cfg.responseCache.set(key, events);
   }
 
@@ -599,7 +666,7 @@ export function createSupportAgent(config: SupportAgentConfig): SupportAgent {
     }
     if (fb.rating === 'down' && cfg.hooks.onEscalation) {
       callHook(cfg.hooks, 'onEscalation', {
-        question: fb.question || '',
+        question: fb.question ? (cfg.maskPii ? maskPii(fb.question) : fb.question) : '',
         confidence: fb.confidence || 'low',
         webSearched: fb.webSearched || false,
         sessionId: fb.sessionId,

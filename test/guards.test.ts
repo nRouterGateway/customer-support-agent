@@ -76,12 +76,21 @@ describe('repository guards', () => {
     new RegExp(['n', 'r', 'o', 'u', 't', 'e', 'r', '-', 'k', 'v'].join(''), 'i'),
     new RegExp(['p', 'j', 'k', 'a', 'x', 'r', 'v', 'v', 'i', 'x', 'p', 'w', 'q', 'm', 't', 'k', 't', 'k', 'g', 'c'].join(''), 'i'),
     new RegExp(['c', 's', 'p', 'i', 'v', 'w', 'n', 'g', 'u', 'a', 'w', 'r', 'f', 'a', 'h', 'y', 'z', 'k', 'n', 'f'].join(''), 'i'),
+    new RegExp(['h', 'x', 's', 'c', 'm', 'd', 't', 's', 'l', 'r', 'j', 'x', 'b', 'n', 'e', 'w', 'g', 'j', 'f', 'm'].join(''), 'i'),
+    new RegExp(['w', 'o', 'h', 'c', 'z', 'u', 'v', 't', 'j', 'u', 'w', 'a', 'm', 'b', 'h', 'l', 'u', 'f', 'x', 'g'].join(''), 'i'),
     new RegExp(['S', 'E', 'R', 'V', 'I', 'C', 'E', '_', 'R', 'O', 'L', 'E'].join('')),
-    new RegExp(['s', 'k', '-', 'n', 'r', 'o', 'u', 't', 'e', 'r', '-', '[A-Za-z0-9_-]{20,}'].join(''))
+    new RegExp(['s', 'k', '-', 'n', 'r', 'o', 'u', 't', 'e', 'r', '-', '[A-Za-z0-9_-]{20,}'].join('')),
+    new RegExp(['\\b', 'c', 'o', 'r', 't', 'e', 'x', '\\b'].join(''), 'i'),
+    new RegExp(['l', 'l', 'm', 'l', 'i', 'n', 'g', 'u', 'a'].join(''), 'i'),
+    new RegExp(['l', 'i', 't', 'e', 'l', 'l', 'm'].join(''), 'i'),
+    new RegExp(['a', 'p', 'i', '\\.', 'd', 'e', 'v', '\\.', 'n', 'r', 'o', 'u', 't', 'e', 'r', '\\.', 'a', 'i'].join(''), 'i'),
+    new RegExp([':', '4', '0', '0', '0', '\\b'].join('')),
+    new RegExp([':', '7', '4', '4', '3', '\\b'].join('')),
+    new RegExp(['b', 'y', 'o', 'k', '_', 'f', 'i', 'r', 's', 't'].join(''), 'i'),
   ];
 
   it('checks public-leak scan over specified directories', () => {
-    const dirsToScan = ['src', 'test', 'examples', 'evals', 'bin'].map(d => path.join(projectRoot, d));
+    const dirsToScan = ['src', 'test', 'e2e', 'examples', 'evals', 'bin', 'migrations'].map(d => path.join(projectRoot, d));
     const filesToScan: string[] = [];
     
     for (const dir of dirsToScan) {
@@ -90,7 +99,7 @@ describe('repository guards', () => {
       }
     }
     
-    const rootFiles = ['README.md', 'package.json'].map(f => path.join(projectRoot, f));
+    const rootFiles = ['CLAUDE.md', 'README.md', 'package.json'].map(f => path.join(projectRoot, f));
     for (const file of rootFiles) {
       if (fs.existsSync(file)) {
         filesToScan.push(file);
@@ -111,27 +120,31 @@ describe('repository guards', () => {
   });
 
   it('self-tests the forbidden patterns', () => {
-    const fragments = {
-      g: ['g', 'u', 'r', 'u'].join(''),
-      s: ['s', 'u', 'p', 'a', 'b', 'a', 's', 'e'].join(''),
-      a: ['a', 'z', 'u', 'r', 'e', 'c', 'o', 'n', 't', 'a', 'i', 'n', 'e', 'r', 'a', 'p', 'p', 's'].join(''),
-      v: ['.', 'v', 'a', 'u', 'l', 't', '.', 'a', 'z', 'u', 'r', 'e', '.', 'n', 'e', 't'].join(''),
-      n: ['n', 'r', 'o', 'u', 't', 'e', 'r', '-', 'k', 'v'].join(''),
-      p1: ['p', 'j', 'k', 'a', 'x', 'r', 'v', 'v', 'i', 'x', 'p', 'w', 'q', 'm', 't', 'k', 't', 'k', 'g', 'c'].join(''),
-      p2: ['c', 's', 'p', 'i', 'v', 'w', 'n', 'g', 'u', 'a', 'w', 'r', 'f', 'a', 'h', 'y', 'z', 'k', 'n', 'f'].join(''),
-      r: ['S', 'E', 'R', 'V', 'I', 'C', 'E', '_', 'R', 'O', 'L', 'E'].join(''),
-      k: ['s', 'k', '-', 'n', 'r', 'o', 'u', 't', 'e', 'r', '-', '12345678901234567890'].join('')
-    };
+    const samples = [
+      ['g', 'u', 'r', 'u'].join(''),
+      ['s', 'u', 'p', 'a', 'b', 'a', 's', 'e'].join(''),
+      ['a', 'z', 'u', 'r', 'e', 'c', 'o', 'n', 't', 'a', 'i', 'n', 'e', 'r', 'a', 'p', 'p', 's'].join(''),
+      ['.', 'v', 'a', 'u', 'l', 't', '.', 'a', 'z', 'u', 'r', 'e', '.', 'n', 'e', 't'].join(''),
+      ['n', 'r', 'o', 'u', 't', 'e', 'r', '-', 'k', 'v'].join(''),
+      ['p', 'j', 'k', 'a', 'x', 'r', 'v', 'v', 'i', 'x', 'p', 'w', 'q', 'm', 't', 'k', 't', 'k', 'g', 'c'].join(''),
+      ['c', 's', 'p', 'i', 'v', 'w', 'n', 'g', 'u', 'a', 'w', 'r', 'f', 'a', 'h', 'y', 'z', 'k', 'n', 'f'].join(''),
+      ['h', 'x', 's', 'c', 'm', 'd', 't', 's', 'l', 'r', 'j', 'x', 'b', 'n', 'e', 'w', 'g', 'j', 'f', 'm'].join(''),
+      ['w', 'o', 'h', 'c', 'z', 'u', 'v', 't', 'j', 'u', 'w', 'a', 'm', 'b', 'h', 'l', 'u', 'f', 'x', 'g'].join(''),
+      ['S', 'E', 'R', 'V', 'I', 'C', 'E', '_', 'R', 'O', 'L', 'E'].join(''),
+      ['s', 'k', '-', 'n', 'r', 'o', 'u', 't', 'e', 'r', '-', '12345678901234567890'].join(''),
+      ['C', 'o', 'r', 't', 'e', 'x'].join(''),
+      ['L', 'L', 'M', 'L', 'i', 'n', 'g', 'u', 'a'].join(''),
+      ['L', 'i', 't', 'e', 'L', 'L', 'M'].join(''),
+      ['a', 'p', 'i', '.', 'd', 'e', 'v', '.', 'n', 'r', 'o', 'u', 't', 'e', 'r', '.', 'a', 'i'].join(''),
+      ['http://localhost', ':4000'].join(''),
+      ['https://sidecar', ':7443'].join(''),
+      ['b', 'y', 'o', 'k', '_', 'f', 'i', 'r', 's', 't'].join(''),
+    ];
 
-    expect(forbiddenPatterns[0]!.test(fragments.g)).toBe(true);
-    expect(forbiddenPatterns[1]!.test(fragments.s)).toBe(true);
-    expect(forbiddenPatterns[2]!.test(fragments.a)).toBe(true);
-    expect(forbiddenPatterns[3]!.test(fragments.v)).toBe(true);
-    expect(forbiddenPatterns[4]!.test(fragments.n)).toBe(true);
-    expect(forbiddenPatterns[5]!.test(fragments.p1)).toBe(true);
-    expect(forbiddenPatterns[6]!.test(fragments.p2)).toBe(true);
-    expect(forbiddenPatterns[7]!.test(fragments.r)).toBe(true);
-    expect(forbiddenPatterns[8]!.test(fragments.k)).toBe(true);
+    expect(samples).toHaveLength(forbiddenPatterns.length);
+    for (let i = 0; i < forbiddenPatterns.length; i++) {
+      expect(forbiddenPatterns[i]!.test(samples[i]!), `pattern[${i}]`).toBe(true);
+    }
   });
 
   // AUTO-3: Spec-honesty guard for quickstart KB docs & curated answers

@@ -37,6 +37,26 @@ describe('errors', () => {
     it('does not redact short secrets', () => {
       expect(redact('my short is here', ['short'])).toBe('my short is here');
     });
+
+    it('redacts generic sk-*, AWS AKIA/ASIA, Google AIza, Bearer tokens, JWTs, and PEM private keys', () => {
+      const skProj = ['sk', '-proj-', 'abcdef1234567890'].join('');
+      const skAnt = ['sk', '-ant-', 'api03-abcdef1234567890'].join('');
+      const akia = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+      const asia = ['ASIA', 'IOSFODNN7EXAMPLE'].join('');
+      const aiza = ['AIza', 'SyDummyKeyValue1234567890abcdef'].join('');
+      const bearer = ['Bearer ', 'my_super_secret_token_9876'].join('');
+      const jwt = ['eyJ', 'hbGciOiJIUzI1NiJ9.', 'eyJ', 'zdWIiOiIxMjM0NTY3ODkwIn0.', 'sig12345'].join('');
+      const pem = ['-----BEGIN ', 'RSA PRIVATE KEY-----\nABC123\n-----END ', 'RSA PRIVATE KEY-----'].join('');
+
+      expect(redact(`err ${skProj}`)).toBe('err [redacted]');
+      expect(redact(`err ${skAnt}`)).toBe('err [redacted]');
+      expect(redact(`err ${akia}`)).toBe('err [redacted]');
+      expect(redact(`err ${asia}`)).toBe('err [redacted]');
+      expect(redact(`err ${aiza}`)).toBe('err [redacted]');
+      expect(redact(`hdr ${bearer}`)).toBe('hdr Bearer [redacted]');
+      expect(redact(`tok ${jwt}`)).toBe('tok [redacted]');
+      expect(redact(`pem ${pem} end`)).toBe('pem [redacted] end');
+    });
   });
 
   describe('toSafeError', () => {

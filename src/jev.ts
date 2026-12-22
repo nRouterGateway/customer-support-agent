@@ -2,8 +2,11 @@
 import type { nRouter } from '@nrouter_ai/sdk';
 import { isSmallTalk } from './small-talk.js';
 import { matchesBookingIntent, matchesHumanIntent } from './booking.js';
+import { maskPii } from './pii.js';
 
 export const JEV_MODEL = 'typesafe/jev';
+export const JEV_MAX_INPUT_CHARS = 8000;
+export const JEV_DEFAULT_TIMEOUT_MS = 1500;
 
 export type JevSupportCategory =
   | 'dashboard'
@@ -52,6 +55,8 @@ export interface JevClassifyOptions {
   model?: string;
   signal?: AbortSignal;
   minConfidence?: number;
+  timeoutMs?: number;
+  maskPii?: boolean;
 }
 
 export const JEV_SUPPORT_CRITERIA: Record<JevSupportCategory, string> = {
@@ -64,7 +69,7 @@ export const JEV_SUPPORT_CRITERIA: Record<JevSupportCategory, string> = {
   virtual_keys:
     'Questions about virtual key spend ceilings, model allow/deny lists, or per-key restrictions.',
   guardrails:
-    'Questions about PII redaction, content moderation, prompt injection, jailbreak defense, or Cortex guardrails.',
+    'Questions about PII redaction, content moderation, prompt injection, jailbreak defense, or AI safety guardrails.',
   quota_fallback:
     'Questions about rate limits (RPM/TPM/RPS/RPD), 429 quotas, nrouter/auto routing, cost bands, or fallback chains.',
   booking: 'Requests to book a meeting, schedule a demo, or arrange a call with the nRouter team.',
@@ -134,7 +139,7 @@ export function classifyLocal(text: string): JevClassificationResult {
 
   if (
     matchesBookingIntent(q) ||
-    q.includes('demo') ||
+    /\bdemo\b/i.test(q) ||
     q.includes('book a meeting') ||
     q.includes('schedule a call') ||
     q.includes('schedule a meeting') ||
@@ -227,7 +232,7 @@ export function classifyLocal(text: string): JevClassificationResult {
       confidence: 0.92,
       isVectorGrounded: true,
       isEscalation: false,
-      explanation: 'Inquiry regarding security, PII redaction, or Cortex guardrails.',
+      explanation: 'Inquiry regarding security, PII redaction, or AI safety guardrails.',
     };
   }
 
@@ -344,14 +349,35 @@ export async function classifyWithJev(
 
   const model = options?.model ?? JEV_MODEL;
   const minConfidence = options?.minConfidence ?? 0.6;
-  const payload = buildJevSystemOnePayload(question, model);
+  const timeoutMs = options?.timeoutMs ?? JEV_DEFAULT_TIMEOUT_MS;
+  const sanitizedInput = (options?.maskPii !== false ? maskPii(question) : question).slice(0, JEV_MAX_INPUT_CHARS);
+  const payload = buildJevSystemOnePayload(sanitizedInput, model);
+
+  const ac = new AbortController();
+  const cleanupFns: Array<() => void> = [];
+  if (options?.signal) {
+    if (options.signal.aborted) {
+      return local;
+    }
+    const onAbort = () => ac.abort(options.signal?.reason);
+    options.signal.addEventListener('abort', onAbort, { once: true });
+    cleanupFns.push(() => options.signal?.removeEventListener('abort', onAbort));
+  }
+  const abortTimer = setTimeout(() => ac.abort(new Error('jev classification timeout')), timeoutMs);
+  cleanupFns.push(() => clearTimeout(abortTimer));
 
   try {
-    const res = await client.nr.request(
-      '/decisions',
-      payload,
-      options?.signal ? { signal: options.signal } : undefined,
+    const reqPromise = Promise.resolve().then(() =>
+      client.nr.request('/decisions', payload, { signal: ac.signal }),
     );
+    reqPromise.catch(() => {});
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      const tid = setTimeout(() => reject(new Error('jev classification timeout')), timeoutMs);
+      cleanupFns.push(() => clearTimeout(tid));
+    });
+
+    const res = await Promise.race([reqPromise, timeoutPromise]);
     if (res.status < 200 || res.status >= 300) {
       return local;
     }
@@ -386,6 +412,8 @@ export async function classifyWithJev(
     }
   } catch {
     // If upstream Jev classification call fails or times out, fall back safely to local heuristic
+  } finally {
+    cleanupFns.forEach((fn) => fn());
   }
 
   return local;

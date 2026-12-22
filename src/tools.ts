@@ -1,5 +1,6 @@
 import { runTools, type AgentTool, type ChatMessage } from '@nrouter_ai/sdk';
 import type { ResolvedConfig, ToolCallEvent, CostEvent } from './types.js';
+import { maskPii } from './pii.js';
 
 export interface ToolPhaseResult {
   /** Conversation including tool turns, ready for the final streamed answer. */
@@ -7,6 +8,21 @@ export interface ToolPhaseResult {
   ranTools: boolean;
   text?: string;
   cost?: CostEvent;
+}
+
+function maskToolValue(value: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
+  if (typeof value === 'string') return maskPii(value);
+  if (!value || typeof value !== 'object') return value;
+  if (seen.has(value)) return '[circular]';
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => maskToolValue(item, seen));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[k] = maskToolValue(v, seen);
+  }
+  return out;
 }
 
 /**
@@ -24,6 +40,7 @@ export async function runToolPhase(
     return { messages, ranTools: false };
   }
 
+  const shouldMask = cfg.maskPii !== false;
   let ranTools = false;
   const wrappedTools: AgentTool[] = cfg.tools.map(tool => ({
     definition: tool.definition,
@@ -44,18 +61,24 @@ export async function runToolPhase(
           // Keep the tool's own payload (code, details, data); only normalize the error text.
           const failed = result as { error?: string; message?: string } & Record<string, unknown>;
           const errorText = failed.error || failed.message || 'Tool execution failed';
-          return {
+          const normalized = {
             ...failed,
             toolName,
             status: 'error',
             error: errorText,
             message: failed.message || errorText,
           };
+          return shouldMask ? maskToolValue(normalized) : normalized;
         }
         emit({ tool: toolName, title, status: 'done' });
-        return result;
+        return shouldMask ? maskToolValue(result) : result;
       } catch (err) {
         emit({ tool: toolName, title, status: 'error' });
+        if (shouldMask && err instanceof Error) {
+          const maskedErr = new Error(maskPii(err.message));
+          maskedErr.name = err.name;
+          throw maskedErr;
+        }
         throw err;
       }
     }

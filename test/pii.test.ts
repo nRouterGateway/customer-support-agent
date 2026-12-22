@@ -189,6 +189,75 @@ describe('maskPii', () => {
       name: 'negative: ipv4 address',
       input: 'Server IP: 192.168.1.1',
       expected: 'Server IP: 192.168.1.1'
+    },
+
+    // Phone bypass regressions
+    {
+      name: 'phone preceded by word and slash',
+      input: 'Call office/555-123-4567 today',
+      expected: 'Call office/[phone] today'
+    },
+    {
+      name: 'phone matching NNNN-NN-NNNN shape (not a valid date)',
+      input: 'Dial 1234-56-7890 now',
+      expected: 'Dial [phone] now'
+    },
+    {
+      name: 'phone followed by non-currency 3-letter caps EXT',
+      input: 'Call 555-123-4567 EXT 42',
+      expected: 'Call [phone] EXT 42'
+    },
+    {
+      name: 'phone followed by non-currency 3-letter caps PST',
+      input: 'Support 555-123-4567 PST',
+      expected: 'Support [phone] PST'
+    },
+    {
+      name: 'phone followed by non-currency 3-letter caps USA',
+      input: 'Hotline 555-123-4567 USA',
+      expected: 'Hotline [phone] USA'
+    },
+
+    // Secret & credential masking (constructed dynamically to avoid scanner literals)
+    {
+      name: 'generic sk-proj secret',
+      input: 'key=' + ['sk', '-proj-', 'abcdef1234567890'].join(''),
+      expected: 'key=[secret]'
+    },
+    {
+      name: 'generic sk-ant secret',
+      input: 'key=' + ['sk', '-ant-', 'api03-abcdef1234567890'].join(''),
+      expected: 'key=[secret]'
+    },
+    {
+      name: 'AWS AKIA key',
+      input: 'aws=' + ['AKIA', 'IOSFODNN7EXAMPLE'].join(''),
+      expected: 'aws=[secret]'
+    },
+    {
+      name: 'AWS ASIA key',
+      input: 'aws=' + ['ASIA', 'IOSFODNN7EXAMPLE'].join(''),
+      expected: 'aws=[secret]'
+    },
+    {
+      name: 'Google AIza key',
+      input: 'google=' + ['AIza', 'SyDummyKeyValue1234567890abcdef'].join(''),
+      expected: 'google=[secret]'
+    },
+    {
+      name: 'Bearer token',
+      input: 'Authorization: ' + ['Bearer ', 'tok_live_1234567890abcdef'].join(''),
+      expected: 'Authorization: Bearer [secret]'
+    },
+    {
+      name: 'JWT token',
+      input: 'jwt=' + ['eyJ', 'hbGciOiJIUzI1NiJ9.', 'eyJ', 'zdWIiOiIxMjM0NTY3ODkwIn0.', 'signature12345'].join(''),
+      expected: 'jwt=[secret]'
+    },
+    {
+      name: 'PEM private key block',
+      input: 'cert:\n' + ['-----BEGIN ', 'PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgw\n-----END ', 'PRIVATE KEY-----'].join('') + '\ndone',
+      expected: 'cert:\n[secret]\ndone'
     }
   ];
 

@@ -33,7 +33,7 @@ export async function runWebSearch(
 export async function runWebSearchDetailed(
   provider: WebSearchProvider,
   query: string,
-  opts?: { maxResults?: number; timeoutMs?: number; signal?: AbortSignal },
+  opts?: { maxResults?: number; timeoutMs?: number; signal?: AbortSignal; onError?: (err: unknown) => void },
 ): Promise<BoundedSearch> {
   // Checked here, not only by the caller, so every path to a search is gated.
   if (!searchAllowed(provider, query)) return { sources: [] };
@@ -58,7 +58,12 @@ export async function runWebSearchDetailed(
   cleanupFns.push(() => clearTimeout(timeoutId));
 
   try {
-    const searchPromise = provider.search(query, { maxResults, signal: abortController.signal });
+    const searchPromise = Promise.resolve().then(() =>
+      provider.search(query, { maxResults, signal: abortController.signal }),
+    );
+    // Attach a no-op handler so a rejection arriving after timeoutPromise wins never triggers unhandledRejection.
+    searchPromise.catch(() => {});
+
     const timeoutPromise = new Promise<never>((_, reject) => {
       const tid = setTimeout(() => reject(new Error('timeout')), timeoutMs);
       cleanupFns.push(() => clearTimeout(tid));
@@ -78,6 +83,7 @@ export async function runWebSearchDetailed(
     const cost = reported ?? (provider.reportsCost ? 'unknown' as const : undefined);
     return cost === undefined ? { sources } : { sources, cost };
   } catch (err) {
+    opts?.onError?.(err);
     // Sent, and no settlement came back: a provider that reports cost may have been charged.
     return provider.reportsCost ? { sources: [], cost: 'unknown' } : { sources: [] };
   } finally {

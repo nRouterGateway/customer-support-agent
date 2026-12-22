@@ -23,8 +23,47 @@ export async function saveKnowledgeIndex(filepath: string, index: KnowledgeIndex
   await fs.rename(tmp, filepath);
 }
 
+export interface ReadDocsDirOptions {
+  /** Optional transform run on each document's markdown/MDX body before unwrapping container tags. */
+  preprocess?: (raw: string, relPath: string) => string;
+}
+
+/**
+ * Unwrap common MDX container tags (`<Accordions>`, `<Accordion title="...">`,
+ * `<Tabs>`, `<Tab value="...">`) into clean Markdown headings while leaving
+ * fenced code blocks untouched.
+ */
+export function unwrapMdxContainers(markdown: string): string {
+  const parts = markdown.split(/(```[\s\S]*?```)/g);
+  for (let i = 0; i < parts.length; i += 2) {
+    let segment = parts[i]!;
+    segment = segment
+      .replace(/<\/?Accordions\b[^>]*>/g, '')
+      .replace(/<Accordion\b[^>]*\btitle=(?:"([^"]*)"|'([^']*)')[^>]*>/g, (_m, dq, sq) => {
+        const heading = (dq ?? sq ?? '').trim();
+        return heading ? `\n### ${heading}\n` : '';
+      })
+      .replace(/<Accordion\b[^>]*>/g, '')
+      .replace(/<\/Accordion>/g, '')
+      .replace(/<\/?Tabs\b[^>]*>/g, '')
+      .replace(/<Tab\b[^>]*\b(?:value|title)=(?:"([^"]*)"|'([^']*)')[^>]*>/g, (_m, dq, sq) => {
+        const heading = (dq ?? sq ?? '').trim();
+        return heading ? `\n#### ${heading}\n` : '';
+      })
+      .replace(/<Tab\b[^>]*>/g, '')
+      .replace(/<\/Tab>/g, '')
+      .replace(/\n{3,}/g, '\n\n');
+    parts[i] = segment;
+  }
+  return parts.join('').trim();
+}
+
 /** Read .md/.mdx/.txt files recursively; frontmatter `title` and `audiences` are honoured. */
-export async function readDocsDir(dir: string, baseUrl?: string): Promise<SourceDoc[]> {
+export async function readDocsDir(
+  dir: string,
+  baseUrl?: string,
+  opts?: ReadDocsDirOptions,
+): Promise<SourceDoc[]> {
   const docs: SourceDoc[] = [];
   
   async function walk(currentDir: string) {
@@ -35,6 +74,7 @@ export async function readDocsDir(dir: string, baseUrl?: string): Promise<Source
         await walk(full);
       } else if (entry.isFile() && /\.(md|mdx|txt)$/.test(entry.name)) {
         const rel = path.relative(dir, full);
+        const relUnixFull = rel.split(path.sep).join('/');
         const content = await fs.readFile(full, 'utf-8');
         
         let text = content;
@@ -58,6 +98,11 @@ export async function readDocsDir(dir: string, baseUrl?: string): Promise<Source
             }
           }
         }
+
+        if (opts?.preprocess) {
+          text = opts.preprocess(text, relUnixFull);
+        }
+        text = unwrapMdxContainers(text);
         
         const relNoExt = rel.replace(/\.[^.]+$/, '');
         const relUnix = relNoExt.split(path.sep).join('/');
@@ -81,3 +126,6 @@ export async function readDocsDir(dir: string, baseUrl?: string): Promise<Source
   docs.sort((a, b) => a.url.localeCompare(b.url));
   return docs;
 }
+
+/** Alias for `readDocsDir` with MDX unwrapping and optional `preprocess` hook. */
+export const loadDocsFromDirectory = readDocsDir;

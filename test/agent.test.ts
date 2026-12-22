@@ -667,7 +667,7 @@ describe('SupportAgent', () => {
     }
     
     // The retrieve call should NOT have 'gated' in its audiences options
-    expect(retrieve).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ audiences: undefined, signal: undefined }));
+    expect(retrieve).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ audiences: undefined, signal: expect.any(AbortSignal) }));
     
     vi.mocked(retrieve).mockClear();
     
@@ -1290,6 +1290,181 @@ describe('SupportAgent: model fallback, booking action and suggestions', () => {
 
       await collect(agent, user('What is pricing?'));
       expect(streamChat).toHaveBeenCalledTimes(2);
+    });
+
+    it('validates chat request BEFORE computing responseCacheKey (handles circular/invalid payloads cleanly)', async () => {
+      const agent = createSupportAgent({ client: fakeClient, model: 'a', knowledge: fakeIndex });
+      const circular: any = { messages: [] };
+      circular.self = circular;
+
+      const events = await collect(agent, circular);
+      expect(events.map(e => e.type)).toEqual(['error', 'done']);
+      expect(events[0].code).toBe('invalid_request');
+    });
+  });
+
+  describe('Queue #21 reliability, PII, SSE order, and playbook contracts', () => {
+    it('enforces per-turn AbortController budget and emits aborted + done on timeout', async () => {
+      const { streamChat } = await import('../src/client.js');
+      vi.mocked(streamChat).mockImplementation(async (_c, opts) => {
+        return new Promise((_resolve, reject) => {
+          opts.signal?.addEventListener('abort', () => {
+            const err = new Error('Turn timed out');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        });
+      });
+
+      const agent = createSupportAgent({ client: fakeClient, model: 'a', knowledge: fakeIndex, turnTimeoutMs: 100 });
+      const events = await collect(agent, user('hang forever'));
+      expect(events.find(e => e.type === 'error')).toMatchObject({ code: 'aborted' });
+      expect(events.at(-1)).toEqual({ type: 'done' });
+    });
+
+    it('emits booking/handoff action on matchesHumanIntent even at high doc confidence', async () => {
+      const { latestQuestion } = await import('../src/gaps.js');
+      vi.mocked(latestQuestion).mockReturnValue('please escalate to a human agent');
+      const { scoreConfidence } = await import('../src/confidence.js');
+      vi.mocked(scoreConfidence).mockReturnValue({ level: 'high', score: 0.9 });
+
+      const agent = createSupportAgent({ client: fakeClient, model: 'a', knowledge: fakeIndex, booking });
+      const events = await collect(agent, user('please escalate to a human agent'));
+      expect(events.find(e => e.type === 'action')).toEqual({
+        type: 'action',
+        action: 'book_meeting',
+        url: 'https://example.com/book',
+        label: 'Book a meeting',
+      });
+    });
+
+    it('emits tool_call error status when runWebSearchDetailed reports a failure via onError', async () => {
+      const { scoreConfidence } = await import('../src/confidence.js');
+      vi.mocked(scoreConfidence).mockReturnValue({ level: 'low', score: 0.1 });
+      const { runWebSearchDetailed } = await import('../src/web-search.js');
+      vi.mocked(runWebSearchDetailed).mockImplementationOnce(async (_p, _q, opts) => {
+        opts?.onError?.(new Error('timeout'));
+        return { sources: [], cost: 'unknown' };
+      });
+
+      const agent = createSupportAgent({
+        client: fakeClient,
+        model: 'a',
+        knowledge: fakeIndex,
+        webSearch: { label: 'Docs', search: vi.fn(), reportsCost: true },
+      });
+      const events = await collect(agent, user('obscure topic'));
+      expect(events.filter(e => e.type === 'tool_call').map(e => e.status)).toEqual(['running', 'error']);
+    });
+
+    it('preserves strict SSE order (tool_call -> confidence -> citations -> token) when [[NOT_IN_DOCS]] triggers late search', async () => {
+      const { streamChat } = await import('../src/client.js');
+      const { scoreConfidence } = await import('../src/confidence.js');
+      const { buildCitations } = await import('../src/prompt.js');
+      const { runWebSearchDetailed } = await import('../src/web-search.js');
+
+      vi.mocked(scoreConfidence).mockReturnValue({ level: 'high', score: 0.8 });
+      vi.mocked(buildCitations).mockImplementation((_chunks, webSources) =>
+        webSources?.length
+          ? [{ title: 'Web Hit', url: 'https://nrouter.ai/news' }, { title: 'Doc', url: 'https://nrouter.ai/docs' }]
+          : [{ title: 'Doc', url: 'https://nrouter.ai/docs' }],
+      );
+      vi.mocked(runWebSearchDetailed).mockResolvedValueOnce({
+        sources: [{ title: 'Web Hit', url: 'https://nrouter.ai/news', snippet: 'answer' }],
+      });
+
+      let calls = 0;
+      vi.mocked(streamChat).mockImplementation(async () => {
+        calls++;
+        return calls === 1 ? answer('[[NOT_IN_DOCS]]') : answer('Found via web.');
+      });
+
+      const agent = createSupportAgent({
+        client: fakeClient,
+        model: 'a',
+        knowledge: fakeIndex,
+        webSearch: { label: 'nrouter.ai', search: vi.fn() },
+      });
+      const events = await collect(agent, user('latest release?'));
+
+      expect(events.map(e => e.type)).toEqual([
+        'tool_call',
+        'tool_call',
+        'confidence',
+        'citations',
+        'token',
+        'cost',
+        'done',
+      ]);
+      expect(events.filter(e => e.type === 'confidence')).toEqual([
+        { type: 'confidence', level: 'high', score: 0.8, webSearched: true },
+      ]);
+      expect(events.filter(e => e.type === 'citations')).toHaveLength(1);
+    });
+
+    it('masks PII/secrets before storing in memoryStore and before passing to onEscalation/onGap hooks', async () => {
+      const { createArrayStore } = await import('@nrouter_ai/sdk');
+      const { latestQuestion } = await import('../src/gaps.js');
+      const { scoreConfidence } = await import('../src/confidence.js');
+      const { callHook } = await import('../src/hooks.js');
+
+      const rawQuestion = 'Help alice@example.com or office/555-123-4567';
+      vi.mocked(latestQuestion).mockReturnValue(rawQuestion);
+      vi.mocked(scoreConfidence).mockReturnValue({ level: 'low', score: 0.1 });
+
+      const store = createArrayStore();
+      const onEscalation = vi.fn();
+      const onGap = vi.fn();
+      const agent = createSupportAgent({
+        client: fakeClient,
+        model: 'a',
+        knowledge: fakeIndex,
+        memoryStore: () => store,
+        hooks: { onEscalation, onGap },
+        responseCache: false,
+      });
+
+      for await (const _ of agent.chat(user(rawQuestion), { sessionId: 's-mask' })) { /* drain */ }
+
+      const stored = await store.load();
+      expect(stored[0]?.content).toBe('Help [email] or office/[phone]');
+      expect(callHook).toHaveBeenCalledWith(
+        expect.anything(),
+        'onEscalation',
+        expect.objectContaining({ question: 'Help [email] or office/[phone]' }),
+      );
+      expect(callHook).toHaveBeenCalledWith(
+        expect.anything(),
+        'onGap',
+        expect.objectContaining({ question: 'Help [email] or office/[phone]' }),
+      );
+    });
+
+    it('uses 0% platform fee and org-scoped URLs in PLAYBOOK and supports injectable curatedAnswers', async () => {
+      const { PLAYBOOK } = await import('../src/agent.js');
+      expect(PLAYBOOK.billing.route).toBe('https://app.nrouter.ai/{org}/billing');
+      expect(PLAYBOOK.billing.template).toContain('0% platform fee');
+      expect(PLAYBOOK.api_keys.route).toBe('https://app.nrouter.ai/{org}/keys');
+      expect(PLAYBOOK.virtual_keys.route).toBe('https://app.nrouter.ai/{org}/keys');
+
+      const { latestQuestion } = await import('../src/gaps.js');
+      vi.mocked(latestQuestion).mockReturnValueOnce('How do I brew coffee?');
+      const agent = createSupportAgent({
+        client: fakeClient,
+        model: 'a',
+        knowledge: fakeIndex,
+        curatedAnswers: [
+          {
+            question: 'How do I brew coffee?',
+            match: /\bbrew coffee\b/,
+            answer: 'Use fresh beans and 93C water.',
+            source: { title: 'Coffee Guide', url: 'https://example.com/coffee' },
+          },
+        ],
+        responseCache: false,
+      });
+      const events = await collect(agent, user('How do I brew coffee?'));
+      expect(events.find(e => e.type === 'token')).toEqual({ type: 'token', text: 'Use fresh beans and 93C water.' });
     });
   });
 });

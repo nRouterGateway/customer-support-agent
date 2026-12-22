@@ -1,14 +1,6 @@
-import type { AgentEvent, Citation } from './types.js';
+import type { AgentEvent, Citation, FaqEntry } from './types.js';
 
-/** One reviewed answer to a common nRouter question, served without retrieval or a model call. */
-export interface FaqEntry {
-  /** A representative question; it must match `match` (pinned by a test). */
-  question: string;
-  /** Tested against the lower-cased latest user message. The first matching entry wins. */
-  match: RegExp;
-  answer: string;
-  source: Citation;
-}
+export type { FaqEntry };
 
 const DOCS = 'https://nrouter.ai/docs';
 const GUARDRAILS: Citation = { title: 'Guardrails', url: `${DOCS}/guides/guardrails` };
@@ -83,7 +75,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
   {
     question: 'Do I need a separate API key for each model provider?',
     match: /\bseparate\b.{0,35}\b(?:provider|model)\b.{0,20}\bkeys?\b|\bseparate\b.{0,35}\bkeys?\b.{0,20}\bproviders?\b|\bone key\b.{0,30}\bproviders?\b/,
-    answer: 'No. One nRouter virtual key and one API endpoint reach every model in the catalog; pass the model ID in the request, and nRouter manages the provider keys for you. If you prefer to use your own OpenAI, Anthropic, Azure, DeepInfra, Meta, and Alibaba keys, the $20/mo Bring your own keys plan supports that while other models stay on credits. See [Bring your own keys](https://nrouter.ai/docs/guides/byok).',
+    answer: 'No. One nRouter virtual key and one API endpoint reach every model in the catalog; pass the model ID in the request, and nRouter manages the provider keys for you. If you prefer to use your own OpenAI, Anthropic, Azure, DeepInfra, Meta, and Alibaba keys, the Bring your own keys plan ($20/mo default, or $0/mo when Free BYOK mode is enabled, with a configurable 500M tokens/mo fair-use cap) supports that while other models stay on credits. See [Bring your own keys](https://nrouter.ai/docs/guides/byok).',
     source: { title: 'Bring your own keys', url: `${DOCS}/guides/byok` },
   },
   {
@@ -119,7 +111,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
   {
     question: 'What do the nRouter plans include?',
     match: /\b(?:which|what|compare)\b.{0,25}\bplans?\b|\bplans?\b.{0,25}\b(?:include|cost|pricing)\b/,
-    answer: 'New customers choose **Pay as you go** ($0/mo, buy credits, any model, 0% fee, all platform features) or **Bring your own keys** ($20/mo, use your own OpenAI, Anthropic, Azure, DeepInfra, Meta, and Alibaba keys while other models use credits). Enterprise agreements add custom SLAs. Existing Starter, Pro and Max subscribers keep their plans. See the [Pricing page](https://nrouter.ai/pricing) and [Billing & Credits](https://nrouter.ai/docs/guides/billing).',
+    answer: 'New customers choose **Pay as you go** ($0/mo, buy credits, any model, 0% fee, all platform features) or **Bring your own keys** ($20/mo default, or $0/mo during Free BYOK mode, with a configurable 500M tokens/mo fair-use cap; use your own OpenAI, Anthropic, Azure, DeepInfra, Meta, and Alibaba keys while other models use credits). Enterprise agreements add custom SLAs. Existing Starter, Pro and Max subscribers keep their plans. See the [Pricing page](https://nrouter.ai/pricing) and [Billing & Credits](https://nrouter.ai/docs/guides/billing).',
     source: BILLING,
   },
   {
@@ -137,7 +129,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
   {
     question: 'Why am I getting HTTP 429?',
     match: /\b429\b|\brate[ -]?limited\b|\b(?:hit|hitting|exceed(?:ed|ing)?|getting)\b.{0,20}\brate[ -]?limits?\b/,
-    answer: 'HTTP **429** `rate_limit_exceeded` means a request or token rate limit was exceeded. The response includes `Retry-After`; wait that long before retrying, and `x-nr-limit-source` says which limit applied. If it happens regularly, review your key, team and organization limits in [Budget Controls](https://nrouter.ai/docs/guides/budget-controls).',
+    answer: 'HTTP **429** `rate_limit_exceeded` (or `tpm_limit_exceeded`) means a request or token rate limit was exceeded, while **429** `pot_spend_limit_exceeded` means a promotional or hackathon credit pot reached its platform spend window ($50/day or $199/month). The response includes `Retry-After`; wait that long before retrying, and `x-nr-limit-source` says which limit applied. If it happens regularly, review your key, team and organization limits in [Budget Controls](https://nrouter.ai/docs/guides/budget-controls).',
     source: BUDGETS,
   },
   {
@@ -191,7 +183,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
   {
     question: 'How does nRouter response caching work?',
     match: /\b(?:response|request) caching\b|\bcache\b.{0,35}\b(?:enabled|work|hit|miss|stored)\b|\b(?:cached|cache hit)\b/,
-    answer: 'Response caching is on by default for identical **non-streaming** requests. A hit skips the provider call and is billed at the model’s cache-read input rate, so it is cheaper, not free. Streaming requests are not cached. Send `nrouter_cache: false` to bypass it for one request, or turn it off organization-wide in Router Settings. See [Response Caching](https://nrouter.ai/docs/guides/caching).',
+    answer: 'Response caching is on by default for identical **non-streaming** text requests. A hit skips another provider generation and does not guarantee a lower charge: for credits-funded hits, when the served model publishes a cache-read input rate for the request lane, input tokens are billed at that rate with no output charge; otherwise billing falls back to the stored original total cost (with a $0.000001 minimum charge reported in `x-nr-request-cost`). For BYOK-funded hits, no nRouter credits are billed and `x-nr-request-cost` is omitted. Streaming requests are not cached. Send `nrouter_cache: false` to bypass it for one request, or turn it off organization-wide in Router Settings. See [Response Caching](https://nrouter.ai/docs/guides/caching).',
     source: { title: 'Response Caching', url: `${DOCS}/guides/caching` },
   },
   {
@@ -206,9 +198,9 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
  * A direct, documented answer for a common question, or undefined so the turn
  * continues through retrieval. Matches the latest user message only.
  */
-export function curatedAnswer(question: string): AgentEvent[] | undefined {
+export function curatedAnswer(question: string, entries: readonly FaqEntry[] = FAQ_ENTRIES): AgentEvent[] | undefined {
   const normalized = question.toLocaleLowerCase('en-US');
-  const entry = FAQ_ENTRIES.find((faq) => faq.match.test(normalized));
+  const entry = entries.find((faq) => faq.match.test(normalized));
   if (!entry) return undefined;
 
   return [
