@@ -68,7 +68,7 @@ export const PLAYBOOK: Record<JevSupportCategory, SupportPlaybookEntry> = {
     route: 'https://nrouter.ai/docs/guides/mcp',
     requiresDocs: true,
     escalateToHuman: false,
-    template: 'Configure and probe MCP servers in the Tools Hub or connect via https://api.nrouter.ai/mcp.',
+    template: 'Configure and probe MCP servers in MCP Hub or connect via https://api.nrouter.ai/mcp.',
   },
   billing: {
     action: 'guide_billing',
