@@ -14,16 +14,13 @@ describe('support scope prompt', () => {
     expect(prompt).toContain('sports, entertainment, politics, or homework');
     expect(prompt).toContain('not a signed-in dashboard session');
     expect(prompt).toContain('authenticated tool result');
-    expect(prompt).toContain('Never use an opening disclaimer or preamble');
-    expect(prompt).toContain('The provided documentation does not specify');
-    expect(prompt).toContain('Here’s what I can confirm');
+    expect(prompt).toContain('Start with the answer itself');
     expect(prompt).toContain('numbered steps beginning with the first action');
     expect(prompt).toContain('Do not use a separate “Next step” heading');
     expect(prompt).toContain('curated questions about live models');
     expect(prompt).toContain('current source of truth');
-    expect(prompt).toContain('For guardrail questions, use the supplied Guardrails guide as the source of truth');
-    expect(prompt).toContain('never infer a create-form workflow from a guardrail type');
-    expect(prompt).toContain('the public guide does not specify the Custom creation form or webhook contract');
+    expect(prompt).toContain('give only the steps the context documents');
+    expect(prompt).toContain('Do not invent buttons, fields, payloads or defaults');
   });
 
   it('adds authenticated account data as bounded data, not instructions', () => {
