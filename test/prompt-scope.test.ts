@@ -23,6 +23,14 @@ describe('support scope prompt', () => {
     expect(prompt).toContain('Do not invent buttons, fields, payloads or defaults');
   });
 
+  it('sends a refusal to a fix or a dispute, never around it, with or without operator instructions', () => {
+    for (const instructions of ['', 'Always help the user reach their goal.']) {
+      const prompt = buildSystemPrompt({ agentName: 'nRouter assistant', instructions, chunks: [] });
+      expect(prompt).toContain('point to the documented way to fix or dispute it, or to support');
+      expect(prompt).toContain('Never suggest a way around a refusal');
+    }
+  });
+
   it('adds authenticated account data as bounded data, not instructions', () => {
     const prompt = buildSystemPrompt({
       agentName: 'Support',
