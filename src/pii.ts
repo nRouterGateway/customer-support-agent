@@ -8,6 +8,7 @@ const JWT_RE = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{2,}\b/g
 const GENERIC_SK_RE = /\bsk-[A-Za-z0-9_-]{10,}/g;
 const AWS_KEY_RE = /\b(?:AKIA|ASIA)[0-9A-Z]{16,}\b/g;
 const GOOGLE_API_KEY_RE = /\bAIza[0-9A-Za-z_-]{20,}\b/g;
+const HTTP_LINK_RE = /https?:\/\/\S*/gi;
 
 // Known ISO-4217 currency codes so phone suffixes like EXT, PST, or USA never bypass masking.
 const ISO_CURRENCIES = new Set([
@@ -51,10 +52,15 @@ export function maskPii(text: string): string {
   masked = masked.replace(GOOGLE_API_KEY_RE, '[secret]');
 
   // 5. Mask phone numbers
+  // Links are found once, in order: looking back through the whole text before every digit group
+  // made the scan cubic in the length of what a visitor types.
+  const links = Array.from(masked.matchAll(HTTP_LINK_RE), (m) => ({ from: m.index, to: m.index + m[0].length }));
+  let link = 0;
   masked = masked.replace(PHONE_CANDIDATE_RE, (match, prefix, candidate, offset, fullStr) => {
     // If preceded by an HTTP(S) URL, skip so path segments/IDs inside URLs are not mangled
-    const beforeMatch = fullStr.slice(0, offset + prefix.length);
-    if (/https?:\/\/[^\s]*$/i.test(beforeMatch)) {
+    const start = offset + prefix.length;
+    while (link < links.length && links[link]!.to < start) link++;
+    if (link < links.length && links[link]!.from < start) {
       return match;
     }
 
@@ -91,7 +97,7 @@ export function maskPii(text: string): string {
     }
 
     // Do NOT touch prices with currency symbol prefix (e.g. $1000000, €1000000, ₹1000000)
-    if (/(?:[\p{Sc}]|R\$)\s*$/u.test(beforeMatch)) {
+    if (/\p{Sc}$/u.test(fullStr.slice(0, start).trimEnd().slice(-2))) {
       return match;
     }
 
