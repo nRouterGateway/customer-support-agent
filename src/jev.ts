@@ -112,6 +112,10 @@ export function buildJevSystemOnePayload(
   };
 }
 
+/** Whole words only: "comparison" holds "paris", and "cookies" holds "cook". */
+const OFF_TOPIC_RE =
+  /\b(?:weather|recipes?|coca-cola|restaurants?|movies?|paris|capitals?|france|presidents?|bak(?:e[ds]?|ing)|cook(?:s|ed|ing)?)\b/;
+
 /**
  * Fast deterministic local classification using the Jev taxonomy.
  * Enables zero-latency intent detection, pre-filtering, and offline test execution.
@@ -288,19 +292,7 @@ export function classifyLocal(text: string): JevClassificationResult {
   }
 
   // Off-topic heuristic checks
-  if (
-    q.includes('weather') ||
-    q.includes('recipe') ||
-    q.includes('coca-cola') ||
-    q.includes('restaurant') ||
-    q.includes('movie') ||
-    q.includes('paris') ||
-    q.includes('capital') ||
-    q.includes('france') ||
-    q.includes('president') ||
-    q.includes('bake') ||
-    q.includes('cook')
-  ) {
+  if (OFF_TOPIC_RE.test(q)) {
     return {
       category: 'off_topic',
       confidence: 0.9,
